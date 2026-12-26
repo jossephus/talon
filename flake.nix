@@ -31,6 +31,7 @@
           libX11
           libX11.dev
           libXrandr
+          libXrender
           libXinerama
           libXcursor
           libXi
@@ -38,8 +39,12 @@
           emscripten
           python3
         ];
+        # On macOS use mkShellNoCC: the Nix C toolchain injects its own SDK and
+        # xcrun, which hides the system SDK from Zig. On Linux keep mkShell, whose
+        # setup hooks put the X11/GL headers (and their deps) on the include path.
+        mkShell = if pkgs.stdenv.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell;
       in {
-        devShell = pkgs.mkShellNoCC {
+        devShell = mkShell {
           buildInputs = packages;
           nativeBuildInputs = with pkgs; [cmake pkg-config ncurses fontconfig freetype];
           shellHook = ''
