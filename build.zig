@@ -9,7 +9,7 @@ fn addAssets(b: *std.Build, exe: *std.Build.Step.Compile) void {
     }
 }
 
-fn addWrenDep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, emsdk_include: ?std.Build.LazyPath) *std.Build.Step.Compile {
+fn addWrenDep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, emsdk_include: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const upstream = b.dependency("wren", .{});
 
     const wren_lib = b.addLibrary(.{
@@ -21,11 +21,11 @@ fn addWrenDep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
             .link_libc = true,
         }),
     });
-    wren_lib.addIncludePath(upstream.path("src/include"));
-    wren_lib.addIncludePath(upstream.path("src/vm"));
-    wren_lib.addIncludePath(upstream.path("src/optional"));
+    wren_lib.root_module.addIncludePath(upstream.path("src/include"));
+    wren_lib.root_module.addIncludePath(upstream.path("src/vm"));
+    wren_lib.root_module.addIncludePath(upstream.path("src/optional"));
 
-    wren_lib.addCSourceFiles(.{ .root = upstream.path("src/vm"), .files = &.{
+    wren_lib.root_module.addCSourceFiles(.{ .root = upstream.path("src/vm"), .files = &.{
         "wren_compiler.c",
         "wren_core.c",
         "wren_debug.c",
@@ -35,7 +35,7 @@ fn addWrenDep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
         "wren_vm.c",
     } });
 
-    wren_lib.addCSourceFiles(.{ .root = upstream.path("src/optional"), .files = &.{
+    wren_lib.root_module.addCSourceFiles(.{ .root = upstream.path("src/optional"), .files = &.{
         "wren_opt_meta.c",
         "wren_opt_random.c",
     } });
@@ -46,10 +46,19 @@ fn addWrenDep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
         },
     });
 
-    if (emsdk_include) |inc| wren_lib.addIncludePath(inc);
+    if (emsdk_include) |inc| wren_lib.root_module.addIncludePath(inc);
 
     b.installArtifact(wren_lib);
     return wren_lib;
+}
+
+/// raylib links the macOS frameworks but only adds their search paths to its own
+/// module, so anything that links raylib on macOS needs them as well.
+fn addMacosFrameworkPaths(b: *std.Build, mod: *std.Build.Module) void {
+    const dep = b.lazyDependency("xcode_frameworks", .{}) orelse return;
+    mod.addSystemFrameworkPath(dep.path("Frameworks"));
+    mod.addSystemIncludePath(dep.path("include"));
+    mod.addLibraryPath(dep.path("lib"));
 }
 
 pub fn build(b: *std.Build) void {
@@ -63,31 +72,6 @@ pub fn build(b: *std.Build) void {
 
     const wren_lib = addWrenDep(b, target, optimize, emsdk_include);
 
-    // Activate emsdk so the sysroot is populated before compiling C sources
-    if (target.result.cpu.arch.isWasm()) {
-        const emsdk_path = b.dependency("emsdk", .{}).path("").getPath(b);
-        const emsdk_script = std.fs.path.join(b.allocator, &.{
-            emsdk_path,
-            switch (builtin.target.os.tag) {
-                .windows => "emsdk.bat",
-                else => "emsdk",
-            },
-        }) catch unreachable;
-
-        const emsdk_install = b.addSystemCommand(&.{ emsdk_script, "install", "4.0.3" });
-        switch (builtin.target.os.tag) {
-            .linux, .macos => {
-                emsdk_install.step.dependOn(&b.addSystemCommand(&.{ "chmod", "+x", emsdk_script }).step);
-            },
-            else => {},
-        }
-
-        const emsdk_activate = b.addSystemCommand(&.{ emsdk_script, "activate", "4.0.3" });
-        emsdk_activate.step.dependOn(&emsdk_install.step);
-
-        wren_lib.step.dependOn(&emsdk_activate.step);
-    }
-
     const raylib_dep = if (target.result.cpu.arch.isWasm()) b.dependency("raylib", .{
         .target = target,
         .optimize = optimize,
@@ -100,6 +84,41 @@ pub fn build(b: *std.Build) void {
 
     const raylib_lib = raylib_dep.artifact("raylib");
 
+    // C bindings. `@cImport` was removed in Zig 0.17, so headers are translated here.
+    const wren_c = b.addTranslateC(.{
+        .root_source_file = b.path("src/c/wren.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    wren_c.addIncludePath(b.dependency("wren", .{}).path("src/include"));
+    if (emsdk_include) |inc| wren_c.addSystemIncludePath(inc);
+    const wren_c_mod = wren_c.createModule();
+
+    const raylib_c = b.addTranslateC(.{
+        .root_source_file = b.path("src/c/raylib.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    raylib_c.addIncludePath(raylib_dep.path("src"));
+    if (emsdk_include) |inc| raylib_c.addSystemIncludePath(inc);
+    const raylib_c_mod = raylib_c.createModule();
+
+    // raylib's build installs and activates emsdk ("Activate EMSDK"), which
+    // populates the sysroot headers. Wait for it rather than activating a second
+    // (conflicting) emsdk version in the same package directory.
+    if (target.result.cpu.arch.isWasm()) {
+        if (raylib_dep.builder.top_level_steps.get("Activate EMSDK")) |activate| {
+            wren_lib.step.dependOn(&activate.step);
+            wren_c.step.dependOn(&activate.step);
+            raylib_c.step.dependOn(&activate.step);
+        }
+    }
+
+    const c_imports: []const std.Build.Module.Import = &.{
+        .{ .name = "wren_c", .module = wren_c_mod },
+        .{ .name = "raylib_c", .module = raylib_c_mod },
+    };
+
     const exe = b.addExecutable(.{
         .name = "talon",
         .root_module = b.createModule(.{
@@ -107,14 +126,21 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .link_libc = true,
+            .imports = c_imports,
         }),
     });
 
-    exe.linkLibrary(wren_lib);
-    exe.linkLibrary(raylib_lib);
+    exe.root_module.linkLibrary(wren_lib);
+    exe.root_module.linkLibrary(raylib_lib);
+    if (target.result.os.tag == .macos) {
+        addMacosFrameworkPaths(b, exe.root_module);
+        // The hot-reload watcher uses FSEvents.
+        exe.root_module.linkFramework("CoreServices", .{});
+    }
 
     const lib = b.addModule("tolan", .{
         .root_source_file = b.path("src/root.zig"),
+        .imports = c_imports,
     });
 
     lib.linkLibrary(wren_lib);
@@ -123,6 +149,7 @@ pub fn build(b: *std.Build) void {
 
     const libWasm = b.addModule("tolan-wasm", .{
         .root_source_file = b.path("src/root-wasm.zig"),
+        .imports = c_imports,
     });
 
     libWasm.linkLibrary(wren_lib);
@@ -137,15 +164,31 @@ pub fn build(b: *std.Build) void {
         .name = "sample_c",
         .root_module = c_exe_mod,
     });
-    c_exe.addCSourceFiles(.{
+    c_exe.root_module.addCSourceFiles(.{
         .root = b.path("src/"),
         .files = &.{"main.c"},
     });
-    c_exe.linkLibrary(wren_lib);
-    c_exe.linkLibrary(raylib_lib);
+    c_exe.root_module.linkLibrary(wren_lib);
+    c_exe.root_module.linkLibrary(raylib_lib);
+    if (target.result.os.tag == .macos) addMacosFrameworkPaths(b, c_exe.root_module);
     const c_sample_step = b.step("sample", "Generate raylib bindings");
     const sample_run = b.addRunArtifact(c_exe);
     c_sample_step.dependOn(&sample_run.step);
+
+    // `zig build check`: type-check without linking, so code for other targets
+    // (e.g. the Linux/Windows file watchers) can be checked from any host.
+    const check_obj = b.addObject(.{
+        .name = "talon-check",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = c_imports,
+        }),
+    });
+    const check_step = b.step("check", "Type-check Talon without linking");
+    check_step.dependOn(&check_obj.step);
 
     b.installArtifact(exe);
     b.installArtifact(raylib_lib);
@@ -154,9 +197,7 @@ pub fn build(b: *std.Build) void {
 
     run_cmd.step.dependOn(b.getInstallStep());
 
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run the app");
     run_step.dependOn(&run_cmd.step);
 

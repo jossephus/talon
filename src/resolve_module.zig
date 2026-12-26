@@ -32,7 +32,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
     // TODO: There is a lot of noise here
     if (isRelative(mod)) {
         const resolved =
-            std.fs.path.resolvePosix(allocator, &[_][]const u8{
+            std.fs.path.resolveAllocPosix(allocator, &[_][]const u8{
                 std.fs.path.dirname(imp).?,
                 mod,
             }) catch return null;
@@ -43,7 +43,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
         };
 
         std.debug.print("Importer {s}\n", .{final});
-        const path = allocator.dupeZ(u8, resolved) catch |err| {
+        const path = allocator.dupeSentinel(u8, resolved, 0) catch |err| {
             std.log.err("Failed to open file: {s}\n", .{@errorName(err)});
             return null;
         };

@@ -3,9 +3,66 @@ const MacosWatcher = @This();
 const std = @import("std");
 const Debouncer = @import("hot.zig").Debouncer;
 
-const c = @cImport({
-    @cInclude("CoreServices/CoreServices.h");
-});
+/// The small subset of CoreFoundation / FSEvents used here, declared by hand
+/// (`@cImport` was removed in Zig 0.17 and translating the CoreServices umbrella
+/// header is far more than we need).
+const c = struct {
+    pub const CFIndex = c_long;
+    pub const CFStringRef = ?*const anyopaque;
+    pub const CFArrayRef = ?*const anyopaque;
+    pub const CFAllocatorRef = ?*const anyopaque;
+    pub const CFRunLoopRef = ?*anyopaque;
+    pub const CFStringEncoding = u32;
+    pub const CFTimeInterval = f64;
+    pub const FSEventStreamRef = ?*anyopaque;
+    pub const ConstFSEventStreamRef = ?*const anyopaque;
+    pub const FSEventStreamEventFlags = u32;
+    pub const FSEventStreamEventId = u64;
+    pub const FSEventStreamCreateFlags = u32;
+
+    pub const kCFStringEncodingUTF8: CFStringEncoding = 0x08000100;
+    pub const kFSEventStreamEventIdSinceNow: FSEventStreamEventId = 0xFFFFFFFFFFFFFFFF;
+    pub const kFSEventStreamCreateFlagFileEvents: FSEventStreamCreateFlags = 0x00000010;
+
+    pub const FSEventStreamContext = extern struct {
+        version: CFIndex = 0,
+        info: ?*anyopaque = null,
+        retain: ?*const fn (?*const anyopaque) callconv(.c) ?*const anyopaque = null,
+        release: ?*const fn (?*const anyopaque) callconv(.c) void = null,
+        copyDescription: ?*const fn (?*const anyopaque) callconv(.c) CFStringRef = null,
+    };
+
+    pub const FSEventStreamCallback = *const fn (
+        ConstFSEventStreamRef,
+        ?*anyopaque,
+        usize,
+        ?*anyopaque,
+        ?[*]const FSEventStreamEventFlags,
+        ?[*]const FSEventStreamEventId,
+    ) callconv(.c) void;
+
+    pub extern "c" const kCFRunLoopDefaultMode: CFStringRef;
+
+    pub extern "c" fn CFStringCreateWithCString(alloc: CFAllocatorRef, cStr: [*]const u8, encoding: CFStringEncoding) CFStringRef;
+    pub extern "c" fn CFArrayCreate(allocator: CFAllocatorRef, values: ?[*]const ?*const anyopaque, numValues: CFIndex, callBacks: ?*const anyopaque) CFArrayRef;
+    pub extern "c" fn CFRelease(cf: ?*const anyopaque) void;
+    pub extern "c" fn CFRunLoopGetCurrent() CFRunLoopRef;
+    pub extern "c" fn CFRunLoopRun() void;
+    pub extern "c" fn FSEventStreamCreate(
+        allocator: CFAllocatorRef,
+        callback: FSEventStreamCallback,
+        context: ?*FSEventStreamContext,
+        pathsToWatch: CFArrayRef,
+        sinceWhen: FSEventStreamEventId,
+        latency: CFTimeInterval,
+        flags: FSEventStreamCreateFlags,
+    ) FSEventStreamRef;
+    pub extern "c" fn FSEventStreamScheduleWithRunLoop(streamRef: FSEventStreamRef, runLoop: CFRunLoopRef, runLoopMode: CFStringRef) void;
+    pub extern "c" fn FSEventStreamStart(streamRef: FSEventStreamRef) u8;
+    pub extern "c" fn FSEventStreamStop(streamRef: FSEventStreamRef) void;
+    pub extern "c" fn FSEventStreamInvalidate(streamRef: FSEventStreamRef) void;
+    pub extern "c" fn FSEventStreamRelease(streamRef: FSEventStreamRef) void;
+};
 
 const log = std.log.scoped(.watcher);
 
@@ -17,7 +74,7 @@ pub fn init(
     gpa: std.mem.Allocator,
     debouncer: *Debouncer,
     dir_paths: []const []const u8,
-) MacosWatcher {
+) !MacosWatcher {
     return .{
         .gpa = gpa,
         .debouncer = debouncer,
@@ -31,13 +88,16 @@ pub fn start(watcher: *MacosWatcher) !void {
 }
 
 pub fn listen(watcher: *MacosWatcher) void {
-    errdefer |err| switch (err) {
+    // `errdefer |err|` was removed in Zig 0.17; handle the error at the call site.
+    watcher.listenInner() catch |err| switch (err) {
         error.OutOfMemory => {
             std.log.err("Out of memory", .{});
             std.process.exit(1);
         },
     };
+}
 
+fn listenInner(watcher: *MacosWatcher) error{OutOfMemory}!void {
     const macos_paths = try watcher.gpa.alloc(
         c.CFStringRef,
         watcher.dir_paths.len,

@@ -882,7 +882,8 @@ pub fn wren_raylib_make_directory(vm: ?*wren.WrenVM) callconv(.c) void {
 pub fn wren_raylib_change_directory(vm: ?*wren.WrenVM) callconv(.c) void {
     _ = .{vm};
     const @"0" = wren.wrenGetSlotString(vm, 1);
-    wren.wrenSetSlotBool(vm, 0, r.ChangeDirectory(@"0"));
+    // raylib 6: returns 0 on success
+    wren.wrenSetSlotBool(vm, 0, r.ChangeDirectory(@"0") == 0);
 }
 
 pub fn wren_raylib_is_path_file(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -1514,7 +1515,8 @@ pub fn wren_raylib_draw_circle_gradient(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_4 = wren.wrenGetSlotForeign(vm, 5);
     const ptr_4: ?*r.Color = @alignCast(@ptrCast(foreign_4));
     const @"4": r.Color = ptr_4.?.*;
-    r.DrawCircleGradient(@"0", @"1", @"2", @"3", @"4");
+    // raylib 6 takes a Vector2 center
+    r.DrawCircleGradient(.{ .x = @floatFromInt(@"0"), .y = @floatFromInt(@"1") }, @"2", @"3", @"4");
 }
 
 pub fn wren_raylib_draw_circle_v(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -2108,7 +2110,7 @@ pub fn wren_raylib_get_spline_point_bezier_quad(vm: ?*wren.WrenVM) callconv(.c) 
     const foreign_ptr = wren.wrenSetSlotNewForeign(vm, 0, 0, @sizeOf(r.Vector2));
 
     const ptr: *r.Vector2 = @alignCast(@ptrCast(foreign_ptr));
-    ptr.* = r.GetSplinePointBezierQuad(@"0", @"1", @"2", @"3");
+    ptr.* = r.GetSplinePointBezierQuadratic(@"0", @"1", @"2", @"3");
 }
 
 pub fn wren_raylib_get_spline_point_bezier_cubic(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -2848,7 +2850,8 @@ pub fn wren_raylib_image_color_contrast(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_0 = wren.wrenGetSlotForeign(vm, 1);
     const ptr_0: ?*r.Image = @alignCast(@ptrCast(foreign_0));
     const @"0": *r.Image = ptr_0.?;
-    const @"1" = @as(f32, @floatCast(wren.wrenGetSlotDouble(vm, 2)));
+    // raylib 6: contrast is an int (-100 to 100)
+    const @"1": c_int = @intFromFloat(wren.wrenGetSlotDouble(vm, 2));
     r.ImageColorContrast(@"0", @"1");
 }
 
@@ -3144,7 +3147,7 @@ pub fn wren_raylib_image_draw_rectangle_lines(vm: ?*wren.WrenVM) callconv(.c) vo
     const foreign_3 = wren.wrenGetSlotForeign(vm, 4);
     const ptr_3: ?*r.Color = @alignCast(@ptrCast(foreign_3));
     const @"3": r.Color = ptr_3.?.*;
-    r.ImageDrawRectangleLines(@"0", @"1", @"2", @"3");
+    r.ImageDrawRectangleLinesEx(@"0", @"1", @"2", @"3");
 }
 
 pub fn wren_raylib_image_draw_triangle(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -3190,7 +3193,7 @@ pub fn wren_raylib_image_draw_triangle_ex(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_6 = wren.wrenGetSlotForeign(vm, 7);
     const ptr_6: ?*r.Color = @alignCast(@ptrCast(foreign_6));
     const @"6": r.Color = ptr_6.?.*;
-    r.ImageDrawTriangleEx(@"0", @"1", @"2", @"3", @"4", @"5", @"6");
+    r.ImageDrawTriangleGradient(@"0", @"1", @"2", @"3", @"4", @"5", @"6");
 }
 
 pub fn wren_raylib_image_draw_triangle_lines(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -3262,7 +3265,8 @@ pub fn wren_raylib_image_draw(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_4 = wren.wrenGetSlotForeign(vm, 5);
     const ptr_4: ?*r.Color = @alignCast(@ptrCast(foreign_4));
     const @"4": r.Color = ptr_4.?.*;
-    r.ImageDraw(@"0", @"1", @"2", @"3", @"4");
+    // raylib 6 renamed ImageDraw to ImageDrawImagePro (with origin and rotation)
+    r.ImageDrawImagePro(@"0", @"1", @"2", @"3", .{ .x = 0, .y = 0 }, 0, @"4");
 }
 
 pub fn wren_raylib_image_draw_text(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -4618,7 +4622,8 @@ pub fn wren_raylib_draw_model_points(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_3 = wren.wrenGetSlotForeign(vm, 4);
     const ptr_3: ?*r.Color = @alignCast(@ptrCast(foreign_3));
     const @"3": r.Color = ptr_3.?.*;
-    r.DrawModelPoints(@"0", @"1", @"2", @"3");
+    _ = .{ @"0", @"1", @"2", @"3" };
+    @panic("DrawModelPoints was removed in raylib 6");
 }
 
 pub fn wren_raylib_draw_model_points_ex(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -4639,7 +4644,8 @@ pub fn wren_raylib_draw_model_points_ex(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_5 = wren.wrenGetSlotForeign(vm, 6);
     const ptr_5: ?*r.Color = @alignCast(@ptrCast(foreign_5));
     const @"5": r.Color = ptr_5.?.*;
-    r.DrawModelPointsEx(@"0", @"1", @"2", @"3", @"4", @"5");
+    _ = .{ @"0", @"1", @"2", @"3", @"4", @"5" };
+    @panic("DrawModelPointsEx was removed in raylib 6");
 }
 
 pub fn wren_raylib_draw_bounding_box(vm: ?*wren.WrenVM) callconv(.c) void {
@@ -5032,7 +5038,8 @@ pub fn wren_raylib_update_model_animation(vm: ?*wren.WrenVM) callconv(.c) void {
     const foreign_1 = wren.wrenGetSlotForeign(vm, 2);
     const ptr_1: ?*r.ModelAnimation = @alignCast(@ptrCast(foreign_1));
     const @"1": r.ModelAnimation = ptr_1.?.*;
-    const @"2": c_int = @intFromFloat(wren.wrenGetSlotDouble(vm, 3));
+    // raylib 6: frame is a float
+    const @"2" = @as(f32, @floatCast(wren.wrenGetSlotDouble(vm, 3)));
     r.UpdateModelAnimation(@"0", @"1", @"2");
 }
 
@@ -5044,16 +5051,24 @@ pub fn wren_raylib_update_model_animation_bones(vm: ?*wren.WrenVM) callconv(.c) 
     const foreign_1 = wren.wrenGetSlotForeign(vm, 2);
     const ptr_1: ?*r.ModelAnimation = @alignCast(@ptrCast(foreign_1));
     const @"1": r.ModelAnimation = ptr_1.?.*;
-    const @"2": c_int = @intFromFloat(wren.wrenGetSlotDouble(vm, 3));
-    r.UpdateModelAnimationBones(@"0", @"1", @"2");
+    // raylib 6 removed UpdateModelAnimationBones; UpdateModelAnimation updates bone matrices too.
+    const @"2" = @as(f32, @floatCast(wren.wrenGetSlotDouble(vm, 3)));
+    r.UpdateModelAnimation(@"0", @"1", @"2");
 }
 
 pub fn wren_raylib_unload_model_animation(vm: ?*wren.WrenVM) callconv(.c) void {
     _ = .{vm};
     const foreign_0 = wren.wrenGetSlotForeign(vm, 1);
     const ptr_0: ?*r.ModelAnimation = @alignCast(@ptrCast(foreign_0));
-    const @"0": r.ModelAnimation = ptr_0.?.*;
-    r.UnloadModelAnimation(@"0");
+    // raylib 6 removed UnloadModelAnimation. Free this animation's keyframe data
+    // only; UnloadModelAnimations would also free the (Wren-owned) struct itself.
+    const @"0": *r.ModelAnimation = ptr_0.?;
+    if (@"0".keyframePoses) |poses| {
+        for (0..@intCast(@"0".keyframeCount)) |i| r.MemFree(@ptrCast(poses[i]));
+        r.MemFree(@ptrCast(poses));
+    }
+    @"0".keyframePoses = null;
+    @"0".keyframeCount = 0;
 }
 
 pub fn wren_raylib_unload_model_animations(vm: ?*wren.WrenVM) callconv(.c) void {

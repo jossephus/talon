@@ -34,12 +34,12 @@
           libXinerama
           libXcursor
           libXi
-          zigpkgs."0.15.2"
+          zigpkgs."0.17.0"
           emscripten
           python3
         ];
       in {
-        devShell = pkgs.mkShell {
+        devShell = pkgs.mkShellNoCC {
           buildInputs = packages;
           nativeBuildInputs = with pkgs; [cmake pkg-config ncurses fontconfig freetype];
           shellHook = ''

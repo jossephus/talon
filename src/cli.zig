@@ -1,12 +1,12 @@
 const std = @import("std");
 
-pub fn initWasm(gpa: std.mem.Allocator, path: []const u8) !void {
+pub fn initWasm(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !void {
     const dockerFile = @embedFile("templates/wasm/Dockerfile");
     const dockerComposeFile = @embedFile("templates/wasm/docker-compose.yml");
     const shellHtmlFile = @embedFile("templates/wasm/shell.html");
 
-    const cwd = try std.fs.cwd().openDir(".", .{});
-    const dir_name = try cwd.realpathAlloc(gpa, ".");
+    const cwd = std.Io.Dir.cwd();
+    const dir_name = try cwd.realPathFileAlloc(io, ".", gpa);
     defer gpa.free(dir_name);
     const project_name = std.fs.path.basename(dir_name);
 
@@ -43,25 +43,19 @@ pub fn initWasm(gpa: std.mem.Allocator, path: []const u8) !void {
     );
     defer gpa.free(compose_replaced);
 
-    var dockerfile_out = try cwd.createFile("Dockerfile", .{ .read = false });
-    defer dockerfile_out.close();
-    try dockerfile_out.writeAll(dockerfile_final);
+    try writeFile(io, cwd, "Dockerfile", dockerfile_final);
 
-    var compose_out = try cwd.createFile("docker-compose.yml", .{ .read = false });
-    defer compose_out.close();
-    try compose_out.writeAll(compose_replaced);
+    try writeFile(io, cwd, "docker-compose.yml", compose_replaced);
 
-    var shell_file_out = try cwd.createFile("shell.html", .{ .read = false });
-    defer shell_file_out.close();
-    try shell_file_out.writeAll(shellHtmlFile);
+    try writeFile(io, cwd, "shell.html", shellHtmlFile);
 }
 
-pub fn initExe(gpa: std.mem.Allocator, path: []const u8) !void {
+pub fn initExe(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !void {
     const dockerFile = @embedFile("templates/exe/Dockerfile");
     const dockerComposeFile = @embedFile("templates/exe/docker-compose.yml");
 
-    const cwd = try std.fs.cwd().openDir(".", .{});
-    const dir_name = try cwd.realpathAlloc(gpa, ".");
+    const cwd = std.Io.Dir.cwd();
+    const dir_name = try cwd.realPathFileAlloc(io, ".", gpa);
     defer gpa.free(dir_name);
     const project_name = std.fs.path.basename(dir_name);
 
@@ -98,11 +92,13 @@ pub fn initExe(gpa: std.mem.Allocator, path: []const u8) !void {
     );
     defer gpa.free(compose_replaced);
 
-    var dockerfile_out = try cwd.createFile("Dockerfile", .{ .read = false });
-    defer dockerfile_out.close();
-    try dockerfile_out.writeAll(dockerfile_final);
+    try writeFile(io, cwd, "Dockerfile", dockerfile_final);
 
-    var compose_out = try cwd.createFile("docker-compose.yml", .{ .read = false });
-    defer compose_out.close();
-    try compose_out.writeAll(compose_replaced);
+    try writeFile(io, cwd, "docker-compose.yml", compose_replaced);
+}
+
+fn writeFile(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, contents: []const u8) !void {
+    const file = try dir.createFile(io, sub_path, .{});
+    defer file.close(io);
+    try file.writeStreamingAll(io, contents);
 }

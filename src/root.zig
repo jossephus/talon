@@ -8,14 +8,10 @@ const Bindings = @import("bindings/index.zig");
 
 var wrenFilesMap: std.StaticStringMap([]const u8) = undefined;
 
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else debug_allocator.allocator();
+pub const allocator = common.allocator;
 
 pub fn run(mainFile: []const u8, embeddedFilesMap: std.StaticStringMap([]const u8)) !void {
     common.initDynamicSymbolHandling();
-
-    const args = std.process.argsAlloc(allocator) catch unreachable;
-    defer std.process.argsFree(allocator, args);
 
     wrenFilesMap = embeddedFilesMap;
 
@@ -42,7 +38,7 @@ pub fn run(mainFile: []const u8, embeddedFilesMap: std.StaticStringMap([]const u
         return error.ModuleNotFound;
     };
     const source_code: [*c]const u8 = @ptrCast(source_text);
-    const root_module_z = try allocator.dupeZ(u8, root_module);
+    const root_module_z = try allocator.dupeSentinel(u8, root_module, 0);
     defer allocator.free(root_module_z);
 
     const vm = wren.wrenNewVM(&config);
@@ -87,7 +83,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
 
     // Try embedded map first
     if (wrenFilesMap.get(path)) |embedded_source| {
-        const source = allocator.dupeZ(u8, embedded_source) catch return .{
+        const source = allocator.dupeSentinel(u8, embedded_source, 0) catch return .{
             .source = null,
             .onComplete = null,
         };
@@ -100,7 +96,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
     if (std.mem.startsWith(u8, path, "./")) {
         const normalized_path = path[2..];
         if (wrenFilesMap.get(normalized_path)) |embedded_source| {
-            const source = allocator.dupeZ(u8, embedded_source) catch return .{
+            const source = allocator.dupeSentinel(u8, embedded_source, 0) catch return .{
                 .source = null,
                 .onComplete = null,
             };
@@ -111,29 +107,9 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
         }
     }
 
-    // Fall back to filesystem
-    var file: std.fs.File = undefined;
-    if (common.isRelative(mod)) {
-        file = std.fs.cwd().openFile(path, .{}) catch |err| {
-            std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
-            return .{
-                .source = null,
-                .onComplete = null,
-            };
-        };
-    } else {
-        file = std.fs.openFileAbsolute(path, .{ .mode = .read_only }) catch |err| {
-            std.log.err("Failed to open file: {s} {s}\n", .{ path, @errorName(err) });
-            return .{
-                .source = null,
-                .onComplete = null,
-            };
-        };
-    }
-
-    defer file.close();
-
-    const script = file.readToEndAlloc(allocator, 1024 * 1024) catch {
+    // Fall back to filesystem. `cwd().readFileAlloc` handles relative and absolute paths.
+    const script = std.Io.Dir.cwd().readFileAlloc(common.io(), path, allocator, .limited(1024 * 1024)) catch |err| {
+        std.log.err("Failed to read file: {s} {s}\n", .{ @errorName(err), path });
         return .{
             .source = null,
             .onComplete = null,
@@ -141,7 +117,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
     };
     defer allocator.free(script);
 
-    const source = allocator.dupeZ(u8, script) catch return .{
+    const source = allocator.dupeSentinel(u8, script, 0) catch return .{
         .source = null,
         .onComplete = null,
     };
@@ -164,7 +140,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
     // Resolve relative imports
     if (common.isRelative(mod)) {
         const importer_dir = std.fs.path.dirname(imp) orelse ".";
-        const resolved = std.fs.path.resolvePosix(allocator, &.{ importer_dir, mod }) catch return module;
+        const resolved = std.fs.path.resolveAllocPosix(allocator, &.{ importer_dir, mod }) catch return module;
         defer allocator.free(resolved);
 
         const result = dupeZC(resolved) orelse return module;

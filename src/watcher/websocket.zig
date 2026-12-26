@@ -3,9 +3,10 @@ const std = @import("std");
 const log = std.log.scoped(.websockets);
 
 pub const Connection = struct {
-    stream: std.net.Stream,
+    stream: std.Io.net.Stream,
+    io: std.Io,
 
-    pub fn init(request: *std.http.Server.Request) !Connection {
+    pub fn init(request: *std.http.Server.Request, stream: std.Io.net.Stream, io: std.Io) !Connection {
         var it = request.iterateHeaders();
         const key = while (it.next()) |header| {
             if (std.ascii.eqlIgnoreCase(header.name, "sec-websocket-key")) {
@@ -31,8 +32,7 @@ pub const Connection = struct {
         }
 
         var buffer: [4000]u8 = undefined;
-        var response = request.respondStreaming(.{
-            .send_buffer = &buffer,
+        var response = try request.respondStreaming(&buffer, .{
             .respond_options = .{
                 .status = .switching_protocols,
                 .extra_headers = &.{
@@ -48,7 +48,8 @@ pub const Connection = struct {
         try response.flush();
 
         return .{
-            .stream = request.server.connection.stream,
+            .stream = stream,
+            .io = io,
         };
     }
 
@@ -85,7 +86,7 @@ pub const Connection = struct {
         payload: []const u8,
     ) !void {
         var buf: [4096]u8 = undefined;
-        var writer = conn.stream.writer(&buf);
+        var writer = conn.stream.writer(conn.io, &buf);
 
         try header.write(&writer.interface);
         try writer.interface.writeAll(payload);
@@ -97,7 +98,7 @@ pub const Connection = struct {
         // NOT named `read` because websockets is a message protocol, not a stream protocol.
 
         var read_buf: [4096]u8 = undefined;
-        var reader = conn.stream.reader(&read_buf);
+        var reader = conn.stream.reader(conn.io, &read_buf);
 
         var current_length: u64 = 0;
         while (true) {
@@ -109,7 +110,7 @@ pub const Connection = struct {
             if (new_len > buffer.len) {
                 return error.NoSpaceLeft;
             }
-            try reader.interface.readNoEof(buffer[current_length..new_len]);
+            try reader.interface.readSliceAll(buffer[current_length..new_len]);
 
             if (header.mask) |mask| {
                 for (0.., buffer[current_length..new_len]) |i, *b| {
@@ -144,7 +145,7 @@ pub const Connection = struct {
     }
 
     pub fn close(conn: *const Connection) void {
-        conn.stream.close();
+        conn.stream.close(conn.io);
     }
 };
 
@@ -175,7 +176,7 @@ const Header = struct {
         fin: bool,
     };
     fn read(reader: anytype) !Header {
-        const partial: Partial = @bitCast(try reader.readInt(u16, .big));
+        const partial: Partial = @bitCast(try reader.takeInt(u16, .big));
         var r: Header = undefined;
         r.finish = partial.fin;
 
@@ -189,13 +190,13 @@ const Header = struct {
         }
 
         r.payload_len = switch (partial.payload_len) {
-            .u16_len => try reader.readInt(u16, .big),
-            .u64_len => try reader.readInt(u64, .big),
-            else => |v| @intFromEnum(v),
+            .u16_len => try reader.takeInt(u16, .big),
+            .u64_len => try reader.takeInt(u64, .big),
+            else => |v| @backingInt(v),
         };
 
         if (partial.masked) {
-            r.mask = try reader.readBytesNoEof(4);
+            r.mask = (try reader.takeArray(4)).*;
         } else {
             r.mask = null;
         }
@@ -207,13 +208,13 @@ const Header = struct {
         var p: Partial = .{
             .payload_len = undefined,
             .masked = if (h.mask) |_| true else false,
-            .op_code = @intFromEnum(h.op_code),
+            .op_code = @backingInt(h.op_code),
             .reserved = 0,
             .fin = h.finish,
         };
 
         if (h.payload_len < 126) {
-            p.payload_len = @enumFromInt(h.payload_len);
+            p.payload_len = @fromBackingInt(@intCast(h.payload_len));
         } else if (h.payload_len <= std.math.maxInt(u16)) {
             p.payload_len = .u16_len;
         } else {
@@ -234,16 +235,16 @@ const Header = struct {
 
 fn testHeader(header_truth: Header, buffer_truth: []const u8) !void {
     {
-        var stream = std.io.fixedBufferStream(buffer_truth);
-        const header_result = Header.read(stream.reader());
+        var reader: std.Io.Reader = .fixed(buffer_truth);
+        const header_result = Header.read(&reader);
         try std.testing.expectEqualDeep(header_truth, header_result);
-        try std.testing.expectEqual(buffer_truth.len, stream.getPos()); // consumed whole header
+        try std.testing.expectEqual(buffer_truth.len, reader.seek); // consumed whole header
     }
     {
         var b: [20]u8 = undefined;
-        var stream = std.io.fixedBufferStream(&b);
-        try header_truth.write(stream.writer());
-        try std.testing.expectEqualSlices(u8, buffer_truth, stream.getWritten());
+        var writer: std.Io.Writer = .fixed(&b);
+        try header_truth.write(&writer);
+        try std.testing.expectEqualSlices(u8, buffer_truth, writer.buffered());
     }
 }
 

@@ -5,18 +5,13 @@ const hot = @import("watcher/hot.zig");
 const cli = @import("cli.zig");
 const wren = common.wren;
 
-pub const r = @cImport({
-    @cInclude("raylib.h");
-    @cInclude("raymath.h");
-    @cInclude("rlgl.h");
-});
+pub const r = common.r;
 
 const Bindings = @import("bindings/index.zig");
 
 var produce_executable = true;
 
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else debug_allocator.allocator();
+pub const allocator = common.allocator;
 
 const Command = enum {
     @"--hot",
@@ -24,9 +19,9 @@ const Command = enum {
     @"init-wasm",
 };
 
-pub fn main() !void {
-    const args = std.process.argsAlloc(allocator) catch unreachable;
-    defer std.process.argsFree(allocator, args);
+pub fn main(init: std.process.Init) !void {
+    common.io_instance = init.io;
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
 
     if (args.len < 2) {
         @panic("We require a wren script to run");
@@ -42,14 +37,14 @@ pub fn main() !void {
 
     switch (command) {
         .@"--hot" => {
-            try hot.hot(allocator, args[2]);
+            try hot.hot(allocator, init.io, args[2]);
         },
         .@"init-exe" => {
-            try cli.initExe(allocator, args[2]);
+            try cli.initExe(allocator, init.io, args[2]);
         },
 
         .@"init-wasm" => {
-            try cli.initWasm(allocator, args[2]);
+            try cli.initWasm(allocator, init.io, args[2]);
         },
     }
 }
@@ -63,26 +58,8 @@ pub fn runProgram(path: []const u8) !void {
     //const child_rel_path = try std.fs.path.join(allocator, &.{rel_path});
     //std.debug.print("Absolute path: {s}\n", .{child_rel_path});
 
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
-        return;
-    };
-    defer file.close();
-
-    const stat = file.stat() catch |err| {
-        std.log.err("Failed to stat file: {s}\n", .{@errorName(err)});
-        return;
-    };
-    const script = allocator.allocSentinel(u8, stat.size, 0) catch |err| {
-        std.log.err("Failed to allocate memory: {s}\n", .{@errorName(err)});
-        return;
-    };
+    const script = readScript(path) orelse return;
     defer allocator.free(script);
-
-    _ = file.readAll(script) catch |err| {
-        std.log.err("Failed to read file: {s}\n", .{@errorName(err)});
-        return;
-    };
 
     var config: wren.WrenConfiguration = undefined;
     wren.wrenInitConfiguration(&config);
@@ -130,26 +107,8 @@ pub fn runProgramHot(path: []const u8, stop_signal: *std.atomic.Value(bool)) !vo
     //const child_rel_path = try std.fs.path.join(allocator, &.{rel_path});
     //std.debug.print("Absolute path: {s}\n", .{child_rel_path});
 
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
-        return;
-    };
-    defer file.close();
-
-    const stat = file.stat() catch |err| {
-        std.log.err("Failed to stat file: {s}\n", .{@errorName(err)});
-        return;
-    };
-    const script = allocator.allocSentinel(u8, stat.size, 0) catch |err| {
-        std.log.err("Failed to allocate memory: {s}\n", .{@errorName(err)});
-        return;
-    };
+    const script = readScript(path) orelse return;
     defer allocator.free(script);
-
-    _ = file.readAll(script) catch |err| {
-        std.log.err("Failed to read file: {s}\n", .{@errorName(err)});
-        return;
-    };
 
     var config: wren.WrenConfiguration = undefined;
     wren.wrenInitConfiguration(&config);
@@ -186,4 +145,17 @@ pub fn runProgramHot(path: []const u8, stop_signal: *std.atomic.Value(bool)) !vo
         },
         else => {},
     }
+}
+
+/// Reads a whole script into a null-terminated buffer. Logs and returns null on failure.
+fn readScript(path: []const u8) ?[:0]u8 {
+    const contents = std.Io.Dir.cwd().readFileAlloc(common.io(), path, allocator, .unlimited) catch |err| {
+        std.log.err("Failed to read file: {s} {s}\n", .{ @errorName(err), path });
+        return null;
+    };
+    defer allocator.free(contents);
+    return allocator.dupeSentinel(u8, contents, 0) catch |err| {
+        std.log.err("Failed to allocate memory: {s}\n", .{@errorName(err)});
+        return null;
+    };
 }
