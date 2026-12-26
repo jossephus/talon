@@ -90,7 +90,7 @@ fn isOwnedSlice(comptime T: type) bool {
 
 fn isConstSlice(comptime T: type) bool {
     const info = @typeInfo(T);
-    return info == .pointer and info.pointer.size == .slice and info.pointer.is_const;
+    return info == .pointer and info.pointer.size == .slice and info.pointer.attrs.@"const";
 }
 
 fn returnsWrenList(comptime T: type) bool {
@@ -154,7 +154,7 @@ pub fn Binder(
             const info = @typeInfo(T);
             if (info != .pointer) return null;
             const p = info.pointer;
-            if (p.is_const or !(p.size == .c or p.size == .one)) return null;
+            if (p.attrs.@"const" or !(p.size == .c or p.size == .one)) return null;
             return if (isClass(p.child)) p.child else null;
         }
 
@@ -184,8 +184,8 @@ pub fn Binder(
         }
 
         fn needsArena(comptime F: type) bool {
-            for (@typeInfo(F).@"fn".params) |p| {
-                if (isConstSlice(p.type.?)) return true;
+            for (@typeInfo(F).@"fn".param_types) |pt| {
+                if (isConstSlice(pt.?)) return true;
             }
             return false;
         }
@@ -361,7 +361,7 @@ pub fn Binder(
 
         /// Number of Wren arguments (excluding the receiver).
         pub fn arity(comptime F: type, comptime kind: Kind) usize {
-            const n = @typeInfo(F).@"fn".params.len;
+            const n = @typeInfo(F).@"fn".param_types.len;
             return if (kind == .method) n - 1 else n;
         }
 
@@ -375,9 +375,9 @@ pub fn Binder(
         /// Checks `F` can be bound directly; returns a reason if not, or null.
         pub fn unsupported(comptime F: type) ?[]const u8 {
             const info = @typeInfo(F).@"fn";
-            if (info.is_var_args) return "varargs";
-            for (info.params, 0..) |p, i| {
-                const P = p.type.?;
+            if (info.attrs.varargs) return "varargs";
+            for (info.param_types, 0..) |pt, i| {
+                const P = pt.?;
                 if (!argSupported(P))
                     return std.fmt.comptimePrint("param {d}: {s}", .{ i, @typeName(P) });
             }
@@ -406,8 +406,8 @@ pub fn Binder(
                     var args: std.meta.ArgsTuple(F) = undefined;
                     const first_slot: c_int = if (kind == .method) 0 else 1;
 
-                    inline for (info.params, 0..) |p, i| {
-                        const P = p.type.?;
+                    inline for (info.param_types, 0..) |pt, i| {
+                        const P = pt.?;
                         const slot: c_int = first_slot + @as(c_int, @intCast(i));
                         if (comptime isConstSlice(P)) {
                             const E = @typeInfo(P).pointer.child;
@@ -449,25 +449,25 @@ pub fn Binder(
         }
 
         pub fn fullConstructor(comptime T: type) bool {
-            const fields = @typeInfo(T).@"struct".fields;
-            if (fields.len == 0) return false;
-            for (fields) |f| if (!fieldWritable(f.type)) return false;
+            const s = @typeInfo(T).@"struct";
+            if (s.field_types.len == 0) return false;
+            for (s.field_types) |FT| if (!fieldWritable(FT)) return false;
             return true;
         }
 
         pub fn allocator(comptime T: type) ForeignMethod {
-            const fields = @typeInfo(T).@"struct".fields;
+            const s = @typeInfo(T).@"struct";
             return struct {
                 fn allocate(vm: ?*wren.WrenVM) callconv(.c) void {
                     const argc = wren.wrenGetSlotCount(vm) - 1;
                     var value = std.mem.zeroes(T);
                     if (comptime fullConstructor(T)) {
-                        if (argc == fields.len) {
-                            inline for (fields, 1..) |field, slot| {
-                                @field(value, field.name) = getScalar(field.type, vm, slot) catch
+                        if (argc == s.field_names.len) {
+                            inline for (s.field_names, s.field_types, 1..) |fname, FT, slot| {
+                                @field(value, fname) = getScalar(FT, vm, slot) catch
                                     return abort(vm, comptime std.fmt.comptimePrint(
                                         "{s}.new: argument {d} ({s}) must be {s}",
-                                        .{ className(T), slot, field.name, typeName(field.type) },
+                                        .{ className(T), slot, fname, typeName(FT) },
                                     ));
                             }
                         }
@@ -627,9 +627,9 @@ pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) t
                 if (!findFunction(e[0]))
                     problems = problems ++ "\n  " ++ e[0] ++ ": listed in `excludes` but not in the header";
             }
-            for (@typeInfo(Overrides).@"struct".decls) |d| {
-                if (!findFunction(d.name))
-                    problems = problems ++ "\n  " ++ d.name ++ ": declared in `overrides` but not in the header";
+            for (@typeInfo(Overrides).@"struct".decl_names) |dname| {
+                if (!findFunction(dname))
+                    problems = problems ++ "\n  " ++ dname ++ ": declared in `overrides` but not in the header";
             }
 
             if (problems.len != 0)
@@ -638,10 +638,10 @@ pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) t
             n += config.extras.len;
 
             for (classes) |cls| {
-                for (@typeInfo(cls.T).@"struct".fields) |field| {
-                    if (!B.fieldReadable(field.type)) continue;
+                for (@typeInfo(cls.T).@"struct".field_types) |FT| {
+                    if (!B.fieldReadable(FT)) continue;
                     n += 1;
-                    if (B.fieldWritable(field.type)) n += 1;
+                    if (B.fieldWritable(FT)) n += 1;
                 }
             }
 
@@ -725,29 +725,30 @@ pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) t
             }
 
             for (classes) |cls| {
-                for (@typeInfo(cls.T).@"struct".fields) |field| {
-                    if (!B.fieldReadable(field.type)) continue;
+                const s = @typeInfo(cls.T).@"struct";
+                for (s.field_names, s.field_types) |fname, FT| {
+                    if (!B.fieldReadable(FT)) continue;
                     out[idx] = .{
                         .class = cls.name,
                         .kind = .getter,
-                        .name = field.name,
+                        .name = fname,
                         .arity = 0,
                         .param_names = &.{},
                         .raw_params = null,
                         .doc = "",
-                        .method = .{ .key = methodKey(cls.name, .method, field.name), .func = B.getter(cls.T, field.name) },
+                        .method = .{ .key = methodKey(cls.name, .method, fname), .func = B.getter(cls.T, fname) },
                     };
                     idx += 1;
-                    if (!B.fieldWritable(field.type)) continue;
+                    if (!B.fieldWritable(FT)) continue;
                     out[idx] = .{
                         .class = cls.name,
                         .kind = .setter,
-                        .name = field.name,
+                        .name = fname,
                         .arity = 1,
                         .param_names = &.{},
                         .raw_params = null,
                         .doc = "",
-                        .method = .{ .key = methodKey(cls.name, .method, field.name ++ "=(_)"), .func = B.setter(cls.T, field.name) },
+                        .method = .{ .key = methodKey(cls.name, .method, fname ++ "=(_)"), .func = B.setter(cls.T, fname) },
                     };
                     idx += 1;
                 }
@@ -835,12 +836,12 @@ pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) t
             inline for (classes) |cls| {
                 try w.print("\nforeign class {s} {{\n", .{cls.name});
                 try w.writeAll("  construct new() {}\n");
-                const fields = @typeInfo(cls.T).@"struct".fields;
-                if (comptime B.fullConstructor(cls.T) and fields.len <= 16) {
+                const s = @typeInfo(cls.T).@"struct";
+                if (comptime B.fullConstructor(cls.T) and s.field_names.len <= 16) {
                     try w.writeAll("  construct new(");
-                    inline for (fields, 0..) |f, i| {
+                    inline for (s.field_names, 0..) |fname, i| {
                         if (i != 0) try w.writeAll(", ");
-                        try w.writeAll(f.name);
+                        try w.writeAll(fname);
                     }
                     try w.writeAll(") {}\n");
                 }
@@ -849,10 +850,10 @@ pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) t
                 // toString
                 try w.print("  toString {{ \"{s}(", .{cls.name});
                 comptime var first = true;
-                inline for (fields) |f| {
-                    if (comptime B.fieldReadable(f.type)) {
+                inline for (s.field_names, s.field_types) |fname, FT| {
+                    if (comptime B.fieldReadable(FT)) {
                         if (!first) try w.writeAll(", ");
-                        try w.print("{s}: %({s})", .{ f.name, f.name });
+                        try w.print("{s}: %({s})", .{ fname, fname });
                         first = false;
                     }
                 }

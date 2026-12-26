@@ -7,6 +7,8 @@ const common = @import("common.zig");
 const wren = common.wren;
 
 fn run(source: [*:0]const u8) !void {
+    // Silence raylib INFO logs on stdout so Zig's `--listen=-` test runner protocol isn't corrupted.
+    common.r.SetTraceLogLevel(common.r.LOG_WARNING);
     var config: wren.WrenConfiguration = undefined;
     wren.wrenInitConfiguration(&config);
     config.writeFn = common.writeFn;

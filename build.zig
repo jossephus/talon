@@ -127,7 +127,7 @@ pub fn build(b: *std.Build) void {
         "-fsyntax-only",
         "-isystem",
     });
-    clang_ast.addDirectoryArg(.{ .cwd_relative = b.pathJoin(&.{ b.graph.zig_lib_directory.path.?, "include" }) });
+    clang_ast.addDirectoryArg(std.Build.LazyPath.zig_lib.path(b, "include"));
     clang_ast.addFileArg(raylib_dep.path("src/raylib.h"));
     const raylib_ast_json = clang_ast.captureStdOut(.{});
 
