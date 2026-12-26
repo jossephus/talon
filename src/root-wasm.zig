@@ -8,8 +8,6 @@ const Bindings = @import("bindings/index.zig");
 
 var produce_executable = true;
 
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-//pub const allocator = debug_allocator.allocator();
 pub const allocator = std.heap.wasm_allocator;
 
 pub fn runWasm(script: []const u8) !void {

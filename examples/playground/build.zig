@@ -40,31 +40,22 @@ pub fn build(b: *std.Build) !void {
                 },
             }),
         });
-        app_lib.linkLibC();
+        app_lib.root_module.link_libc = true;
         app_lib.shared_memory = true;
-        app_lib.linkLibrary(wren_lib);
-        app_lib.linkLibrary(raylib_lib);
-        app_lib.addIncludePath(emsdk_include);
+        app_lib.root_module.linkLibrary(wren_lib);
+        app_lib.root_module.linkLibrary(raylib_lib);
+        app_lib.root_module.addIncludePath(emsdk_include);
 
         try addAssetsOption(b, app_lib, target, optimize, b.getInstallStep());
 
-        const emcc_path = std.fs.path.join(b.allocator, &.{
-            emsdk_dep.path("").getPath(b),
-            "upstream",
-            "emscripten",
-            switch (builtin.target.os.tag) {
-                .windows => "emcc.bat",
-                else => "emcc",
-            },
-        }) catch unreachable;
-        const emcc = b.addSystemCommand(&.{emcc_path});
+        const emcc = b.addRunFile(emsdk_dep.path(switch (builtin.target.os.tag) {
+            .windows => "upstream/emscripten/emcc.bat",
+            else => "upstream/emscripten/emcc",
+        }));
         // Use emsdk's own cache, not a nix-provided one (avoids version mismatch)
-        const emsdk_cache = std.fs.path.join(b.allocator, &.{
-            emsdk_dep.path("").getPath(b),
-            "upstream",
-            "emscripten",
-            "cache",
-        }) catch unreachable;
+        // emcc requires EM_CACHE to be absolute; the package path may be relative.
+        const emsdk_cache_rel = try emsdk_dep.builder.root.joinString(b.allocator, "upstream/emscripten/cache");
+        const emsdk_cache = try std.Io.Dir.cwd().realPathFileAlloc(b.graph.io, emsdk_cache_rel, b.allocator);
         emcc.setEnvironmentVariable("EM_CACHE", emsdk_cache);
 
         for (app_lib.getCompileDependencies(false)) |lib| {
@@ -164,13 +155,15 @@ fn checkWrenFiles(
     allocator: std.mem.Allocator,
     files: *std.ArrayList([]const u8),
     b: *std.Build,
-    base_path: []const u8,
+    comptime base_path: []const u8,
     rel_path: []const u8,
     step: *std.Build.Step,
 ) !void {
-    var dir = try std.fs.cwd().openDir(rel_path, .{ .iterate = true });
+    const io = b.graph.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, rel_path, .{ .iterate = true });
+    defer dir.close(io);
     var it = dir.iterate();
-    while (try it.next()) |entry| {
+    while (try it.next(io)) |entry| {
         if (std.mem.eql(u8, entry.name, ".zig-cache") or std.mem.eql(u8, entry.name, "zig-out")) {
             continue;
         }
@@ -180,8 +173,11 @@ fn checkWrenFiles(
         switch (entry.kind) {
             .file => {
                 if (std.mem.endsWith(u8, entry.name, ".wren")) {
-                    const rel = try std.fs.path.relative(allocator, base_path, rel_to_base);
-                    defer allocator.free(rel);
+                    // Paths are built from `base_path`, so strip it to get the relative path.
+                    const rel = if (std.mem.startsWith(u8, rel_to_base, base_path ++ "/"))
+                        rel_to_base[base_path.len + 1 ..]
+                    else
+                        rel_to_base;
 
                     try files.append(b.allocator, b.dupe(rel));
                 }

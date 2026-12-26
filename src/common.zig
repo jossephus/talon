@@ -1,20 +1,25 @@
 const std = @import("std");
 const builtin = @import("builtin");
-pub const wren = @cImport({
-    @cInclude("wren.h");
-    @cInclude("stdio.h");
-});
-const c = if (builtin.os.tag == .windows) @cImport({
-    @cInclude("windows.h");
-}) else @cImport({
-    @cInclude("dlfcn.h");
-});
+// C headers are translated in build.zig (`@cImport` was removed in Zig 0.17).
+pub const wren = @import("wren_c");
+pub const r = @import("raylib_c");
 
-pub const r = @cImport({
-    @cInclude("raylib.h");
-    @cInclude("raymath.h");
-    @cInclude("rlgl.h");
-});
+/// Minimal Win32 declarations for loading foreign methods from DLLs.
+const win32 = struct {
+    pub const HMODULE = ?*anyopaque;
+    pub extern "kernel32" fn GetModuleHandleA(lpModuleName: ?[*:0]const u8) callconv(.winapi) HMODULE;
+    pub extern "kernel32" fn LoadLibraryA(lpLibFileName: [*:0]const u8) callconv(.winapi) HMODULE;
+    pub extern "kernel32" fn GetProcAddress(hModule: HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?*anyopaque;
+};
+
+/// The `Io` implementation used by Wren callbacks (which have no context
+/// parameter). `main` sets this from `std.process.Init`; library users that
+/// never set it get a single-threaded default.
+pub var io_instance: ?std.Io = null;
+
+pub fn io() std.Io {
+    return io_instance orelse std.Io.Threaded.global_single_threaded.io();
+}
 
 pub const WrenForeignMethodFn = fn (?*wren.WrenVM) callconv(.c) void;
 
@@ -25,12 +30,7 @@ const builtinWren = @embedFile("bindings/builtin.wren");
 const math = @embedFile("bindings/math.wren");
 const embed = @embedFile("bindings/embed.wren");
 
-//var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-//pub const allocator = debug_allocator.allocator();
-
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-//pub const allocator = debug_allocator.allocator();
-pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else debug_allocator.allocator();
+pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else std.heap.c_allocator;
 
 //var map = std.StringHashMap(*const fn (?*wren.WrenVM) callconv(.c) void).init(
 //allocator,
@@ -44,17 +44,17 @@ var map = std.StringHashMap(ForeignFunctionMap).init(
     allocator,
 );
 
-const Handle = if (builtin.os.tag == .windows) c.HMODULE else ?*anyopaque;
+const Handle = ?*anyopaque;
 var main_program_handle: Handle = null;
 
 pub fn initDynamicSymbolHandling() void {
     if (builtin.os.tag == .windows) {
         // On Windows, get a handle to the .exe instance.
         // The 'A' stands for ANSI (char*), which matches our []const u8 strings.
-        main_program_handle = c.GetModuleHandleA(null);
+        main_program_handle = win32.GetModuleHandleA(null);
     } else {
         // On POSIX, a null path gives a handle to the global symbol namespace.
-        main_program_handle = c.dlopen(null, c.RTLD_LAZY);
+        main_program_handle = std.c.dlopen(null, .{ .LAZY = true });
     }
 
     if (main_program_handle == null) {
@@ -118,14 +118,14 @@ pub fn bindForeignMethod(vm: ?*wren.WrenVM, module: [*c]const u8, className: [*c
         if (builtin.os.tag == .windows) {
             const libname = method.name;
 
-            const handle = c.LoadLibraryA(libname.ptr);
+            const handle = win32.LoadLibraryA(@ptrCast(libname.ptr));
             if (handle == null) {
                 std.debug.print("Failed to load DLL: {s}\n", .{libname});
                 return null;
             }
 
             const symbol_name = method.bind_name;
-            const add_fn_ptr = c.GetProcAddress(handle, symbol_name.ptr);
+            const add_fn_ptr = win32.GetProcAddress(handle, @ptrCast(symbol_name.ptr));
 
             if (add_fn_ptr == null) {
                 std.debug.print("Failed to find symbol: {s}\n", .{symbol_name});
@@ -139,7 +139,7 @@ pub fn bindForeignMethod(vm: ?*wren.WrenVM, module: [*c]const u8, className: [*c
             //std.debug.print("Proc is {any}", .{proc});
             //return @ptrFromInt(@intFromPtr(proc));
         } else {
-            return @ptrFromInt(@intFromPtr(c.dlsym(main_program_handle, @ptrCast(method.bind_name))));
+            return @ptrFromInt(@intFromPtr(std.c.dlsym(main_program_handle, @ptrCast(method.bind_name.ptr))));
         }
 
         //return method;
@@ -233,31 +233,19 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
 
     defer allocator.free(path);
 
-    // TODO: There is a lot of noise here
-    var file: std.fs.File = undefined;
-    if (isRelative(mod)) {
-        file = std.fs.cwd().openFile(path, .{}) catch |err| {
-            std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
-            return .{
-                .source = null,
-                .onComplete = null,
-            };
+    // `cwd().openFile` handles both relative and absolute paths.
+    const file = std.Io.Dir.cwd().openFile(io(), path, .{}) catch |err| {
+        std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
+        return .{
+            .source = null,
+            .onComplete = null,
         };
-    } else {
-        file = std.fs.openFileAbsolute(path, .{ .mode = .read_write }) catch |err| {
-            std.log.err("Failed to open file: {s} {s}\n", .{ path, @errorName(err) });
-            return .{
-                .source = null,
-                .onComplete = null,
-            };
-        };
-    }
-
-    defer file.close();
+    };
+    defer file.close(io());
 
     var script: [8192]u8 = undefined;
 
-    const read = file.readAll(&script) catch {
+    const read = file.readPositionalAll(io(), &script, 0) catch {
         return .{
             .source = null,
             .onComplete = null,
@@ -265,7 +253,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
     };
     script[read] = 0;
 
-    const source = allocator.dupeZ(u8, &script) catch return .{
+    const source = allocator.dupeSentinel(u8, &script, 0) catch return .{
         .source = null,
         .onComplete = null,
     };
@@ -304,7 +292,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
     // TODO: There is a lot of noise here
     if (isRelative(mod)) {
         const resolved =
-            std.fs.path.resolvePosix(allocator, &[_][]const u8{
+            std.fs.path.resolveAllocPosix(allocator, &[_][]const u8{
                 std.fs.path.dirname(imp).?,
                 mod,
             }) catch return null;
@@ -315,7 +303,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
         };
 
         std.debug.print("Importer {s}\n", .{final});
-        const path = allocator.dupeZ(u8, resolved) catch |err| {
+        const path = allocator.dupeSentinel(u8, resolved, 0) catch |err| {
             std.log.err("Failed to open file: {s}\n", .{@errorName(err)});
             return null;
         };

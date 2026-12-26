@@ -2,18 +2,19 @@ const std = @import("std");
 
 pub fn Channel(comptime T: type) type {
     return struct {
-        lock: std.Thread.Mutex = .{},
+        io: std.Io,
+        lock: std.Io.Mutex = .init,
         buffer: []T,
         head: usize = 0,
         tail: usize = 0,
         count: usize = 0,
-        writeable: std.Thread.Condition = .{},
-        readable: std.Thread.Condition = .{},
+        writeable: std.Io.Condition = .init,
+        readable: std.Io.Condition = .init,
 
         const Self = @This();
 
-        pub fn init(buffer: []T) Self {
-            return Self{ .buffer = buffer };
+        pub fn init(io: std.Io, buffer: []T) Self {
+            return Self{ .io = io, .buffer = buffer };
         }
 
         fn isFull(self: *const Self) bool {
@@ -25,14 +26,14 @@ pub fn Channel(comptime T: type) type {
         }
 
         pub fn put(self: *Self, item: T) void {
-            self.lock.lock();
+            self.lock.lockUncancelable(self.io);
             defer {
-                self.lock.unlock();
-                self.readable.signal();
+                self.lock.unlock(self.io);
+                self.readable.signal(self.io);
             }
 
             while (self.isFull()) {
-                self.writeable.wait(&self.lock);
+                self.writeable.waitUncancelable(self.io, &self.lock);
             }
 
             self.buffer[self.tail] = item;
@@ -41,8 +42,8 @@ pub fn Channel(comptime T: type) type {
         }
 
         pub fn tryPut(self: *Self, item: T) !void {
-            self.lock.lock();
-            defer self.lock.unlock();
+            self.lock.lockUncancelable(self.io);
+            defer self.lock.unlock(self.io);
 
             if (self.isFull()) {
                 return error.BufferFull;
@@ -52,18 +53,18 @@ pub fn Channel(comptime T: type) type {
             self.tail = (self.tail + 1) % self.buffer.len;
             self.count += 1;
 
-            self.readable.signal();
+            self.readable.signal(self.io);
         }
 
         pub fn get(self: *Self) T {
-            self.lock.lock();
+            self.lock.lockUncancelable(self.io);
             defer {
-                self.lock.unlock();
-                self.writeable.signal();
+                self.lock.unlock(self.io);
+                self.writeable.signal(self.io);
             }
 
             while (self.isEmpty()) {
-                self.readable.wait(&self.lock);
+                self.readable.waitUncancelable(self.io, &self.lock);
             }
 
             const item = self.buffer[self.head];
@@ -73,11 +74,11 @@ pub fn Channel(comptime T: type) type {
         }
 
         pub fn getOrNull(self: *Self) ?T {
-            self.lock.lock();
-            defer self.lock.unlock();
+            self.lock.lockUncancelable(self.io);
+            defer self.lock.unlock(self.io);
 
             if (self.isEmpty()) {
-                self.writeable.signal();
+                self.writeable.signal(self.io);
                 return null;
             }
 

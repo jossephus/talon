@@ -15,7 +15,7 @@ watch_fds: std.AutoHashMapUnmanaged(std.posix.fd_t, WatchEntry) = .{},
 /// direct descendant tracker
 children_fds: std.AutoHashMapUnmanaged(
     std.posix.fd_t,
-    std.ArrayListUnmanaged(std.posix.fd_t),
+    std.ArrayList(std.posix.fd_t),
 ) = .{},
 /// inotify cookie tracker for move events
 cookie_fds: std.AutoHashMapUnmanaged(u32, std.posix.fd_t) = .{},
@@ -30,11 +30,20 @@ pub fn init(
     debouncer: *Debouncer,
     dir_paths: []const []const u8,
 ) !LinuxWatcher {
-    errdefer |err| std.log.err("error: unable to start the file watcher: {s}", .{
-        @errorName(err),
-    });
+    // `errdefer |err|` was removed in Zig 0.17; log at the call site instead.
+    return initInner(gpa, debouncer, dir_paths) catch |err| {
+        std.log.err("error: unable to start the file watcher: {s}", .{@errorName(err)});
+        return err;
+    };
+}
 
-    const notify_fd = try std.posix.inotify_init1(0);
+fn initInner(
+    gpa: std.mem.Allocator,
+    debouncer: *Debouncer,
+    dir_paths: []const []const u8,
+) !LinuxWatcher {
+
+    const notify_fd = try check(linux.inotify_init1(0));
     var watcher: LinuxWatcher = .{
         .gpa = gpa,
         .notify_fd = notify_fd,
@@ -55,7 +64,7 @@ fn addChild(
     const gpa = watcher.gpa;
     const children = try watcher.children_fds.getOrPut(gpa, parent);
     if (!children.found_existing) {
-        children.value_ptr.* = .{};
+        children.value_ptr.* = .empty;
     }
     try children.value_ptr.append(gpa, child);
 }
@@ -102,10 +111,12 @@ fn addTree(
 ) !std.posix.fd_t {
     const gpa = watcher.gpa;
 
-    var root_dir = try std.fs.openDirAbsolute(root_dir_path, .{
+    const io = watcher.debouncer.io;
+    // Paths may be relative ("." and its subdirectories), so open from cwd.
+    var root_dir = try std.Io.Dir.cwd().openDir(io, root_dir_path, .{
         .iterate = true,
     });
-    defer root_dir.close();
+    defer root_dir.close(io);
 
     const parent_fd = try watcher.addDir(root_dir_path);
 
@@ -117,7 +128,8 @@ fn addTree(
     try lookup.put(root_dir_path, parent_fd);
 
     var it = try root_dir.walk(gpa);
-    while (try it.next()) |entry| switch (entry.kind) {
+    defer it.deinit();
+    while (try it.next(io)) |entry| switch (entry.kind) {
         else => continue,
         .directory => {
             const dir_path = try std.fs.path.join(gpa, &.{
@@ -147,11 +159,13 @@ fn addDir(
         .IN_CREATE,      .IN_DELETE,
         .IN_EXCL_UNLINK,
     });
-    const watch_fd = try std.posix.inotify_add_watch(
+    const dir_path_z = try gpa.dupeSentinel(u8, dir_path, 0);
+    defer gpa.free(dir_path_z);
+    const watch_fd = try check(linux.inotify_add_watch(
         watcher.notify_fd,
-        dir_path,
+        dir_path_z,
         mask,
-    );
+    ));
     const name_copy = try gpa.dupe(u8, std.fs.path.basename(dir_path));
     try watcher.watch_fds.put(gpa, watch_fd, .{
         .dir_path = dir_path,
@@ -173,7 +187,7 @@ fn rmWatch(
         }
         watcher.children_fds.removeByPtr(entry.key_ptr);
     }
-    std.posix.inotify_rm_watch(watcher.notify_fd, fd);
+    _ = linux.inotify_rm_watch(watcher.notify_fd, fd);
 }
 
 /// Handle the start of the move process
@@ -294,8 +308,7 @@ pub fn listen(watcher: *LinuxWatcher) !void {
     const event_size = @sizeOf(Event);
     while (true) {
         var buffer: [event_size * 10]u8 = undefined;
-        const len = try std.posix.read(watcher.notify_fd, &buffer);
-        if (len < 0) @panic("notify fd read error");
+        const len: usize = @intCast(try check(linux.read(watcher.notify_fd, &buffer, buffer.len)));
 
         var event_data = buffer[0..len];
         while (event_data.len > 0) {
@@ -355,6 +368,19 @@ pub fn listen(watcher: *LinuxWatcher) !void {
             }
         }
     }
+}
+
+const linux = std.os.linux;
+
+/// Converts a raw Linux syscall result into an fd/count or an error.
+fn check(rc: usize) !std.posix.fd_t {
+    return switch (linux.errno(rc)) {
+        .SUCCESS => @intCast(rc),
+        else => |e| {
+            log.err("inotify syscall failed: {s}", .{@tagName(e)});
+            return error.InotifyFailed;
+        },
+    };
 }
 
 const Mask = struct {

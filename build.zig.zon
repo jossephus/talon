@@ -28,7 +28,7 @@
 
     // Tracks the earliest Zig version that the package considers to be a
     // supported use case.
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.17.0",
 
     // This field is optional.
     // Each dependency must either provide a `url` and `hash`, or a `path`.
@@ -41,8 +41,15 @@
             .hash = "N-V-__8AABrrYgAuUm9lX6RLXD_TZcXWng8x6QXaM1o8S4IB",
         },
         .raylib = .{
-            .url = "https://github.com/raysan5/raylib/archive/2057d9010d3aa57a5df9d0a459ee2f42bae141a2.tar.gz",
-            .hash = "raylib-5.6.0-dev-whq8uJAuDQUGiXbpdFmO7DRDYxCvib0B2i9Ue-kNq0Ku",
+            .url = "https://github.com/raysan5/raylib/archive/ae654923b7b9e9ca25c76cc3f57bcf59b5bcdb1a.tar.gz",
+            .hash = "raylib-6.0.0-whq8uCd5PwXpQIAkgpWIbLQ0ME8BHjrimFGTI9zmj7Ja",
+        },
+        // Same package raylib uses; Talon's own executable needs the framework
+        // search paths too when linking on macOS.
+        .xcode_frameworks = .{
+            .url = "https://pkg.machengine.org/xcode-frameworks/8a1cfb373587ea4c9bb1468b7c986462d8d4e10e.tar.gz",
+            .hash = "N-V-__8AALShqgXkvqYU6f__FrA22SMWmi2TXCJjNTO1m8XJ",
+            .lazy = true,
         },
         .emsdk = .{
             .url = "git+https://github.com/emscripten-core/emsdk#4.0.9",

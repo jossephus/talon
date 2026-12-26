@@ -1,8 +1,5 @@
 const std = @import("std");
 const tolan = @import("tolan");
-const c = @cImport({
-    @cInclude("stdio.h");
-});
 
 export fn run(code: [*]const u8, len: usize) void {
     tolan.runWasm(code[0..len]) catch @panic("Failed to run wasm");
