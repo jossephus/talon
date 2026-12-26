@@ -89,7 +89,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
         };
         return .{
             .source = source,
-            .onComplete = common.loadModuleComplete,
+            .onComplete = common.freeModuleSource,
         };
     }
 
@@ -102,13 +102,13 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
             };
             return .{
                 .source = source,
-                .onComplete = common.loadModuleComplete,
+                .onComplete = common.freeModuleSource,
             };
         }
     }
 
     // Fall back to filesystem. `cwd().readFileAlloc` handles relative and absolute paths.
-    const script = std.Io.Dir.cwd().readFileAlloc(common.io(), path, allocator, .limited(1024 * 1024)) catch |err| {
+    const script = std.Io.Dir.cwd().readFileAlloc(common.io(), path, allocator, .limited(common.max_module_size)) catch |err| {
         std.log.err("Failed to read file: {s} {s}\n", .{ @errorName(err), path });
         return .{
             .source = null,
@@ -124,7 +124,7 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
 
     return .{
         .source = source,
-        .onComplete = common.loadModuleComplete,
+        .onComplete = common.freeModuleSource,
     };
 }
 

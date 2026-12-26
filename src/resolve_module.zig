@@ -33,7 +33,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
     if (isRelative(mod)) {
         const resolved =
             std.fs.path.resolveAllocPosix(allocator, &[_][]const u8{
-                std.fs.path.dirname(imp).?,
+                std.fs.path.dirname(imp) orelse ".",
                 mod,
             }) catch return null;
 

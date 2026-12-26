@@ -233,35 +233,38 @@ pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenL
 
     defer allocator.free(path);
 
-    // `cwd().openFile` handles both relative and absolute paths.
-    const file = std.Io.Dir.cwd().openFile(io(), path, .{}) catch |err| {
-        std.log.err("Failed to open file: {s} {s}\n", .{ @errorName(err), path });
+    // Read the whole module. A fixed-size buffer here used to silently
+    // truncate modules larger than 8KB (see issue #2).
+    // `cwd().readFileAlloc` handles both relative and absolute paths.
+    const script = std.Io.Dir.cwd().readFileAlloc(io(), path, allocator, .limited(max_module_size)) catch |err| {
+        std.log.err("Failed to read file: {s} {s}\n", .{ @errorName(err), path });
         return .{
             .source = null,
             .onComplete = null,
         };
     };
-    defer file.close(io());
+    defer allocator.free(script);
 
-    var script: [8192]u8 = undefined;
-
-    const read = file.readPositionalAll(io(), &script, 0) catch {
-        return .{
-            .source = null,
-            .onComplete = null,
-        };
-    };
-    script[read] = 0;
-
-    const source = allocator.dupeSentinel(u8, &script, 0) catch return .{
+    const source = allocator.dupeSentinel(u8, script, 0) catch return .{
         .source = null,
         .onComplete = null,
     };
 
     return .{
         .source = source,
-        .onComplete = loadModuleComplete,
+        .onComplete = freeModuleSource,
     };
+}
+
+pub const max_module_size = 64 * 1024 * 1024;
+
+/// onComplete callback for modules whose source was heap-allocated with `allocator`.
+/// Wren is done with the source once this is called.
+pub fn freeModuleSource(vm: ?*wren.WrenVM, name: [*c]const u8, result: wren.WrenLoadModuleResult) callconv(.c) void {
+    _ = .{ vm, name };
+    if (result.source == null) return;
+    const source: [*:0]const u8 = @ptrCast(result.source);
+    allocator.free(std.mem.span(source));
 }
 
 pub fn isRelative(path: []const u8) bool {
@@ -293,7 +296,7 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
     if (isRelative(mod)) {
         const resolved =
             std.fs.path.resolveAllocPosix(allocator, &[_][]const u8{
-                std.fs.path.dirname(imp).?,
+                std.fs.path.dirname(imp) orelse ".",
                 mod,
             }) catch return null;
 
