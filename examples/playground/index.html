@@ -865,9 +865,16 @@
         }
       });
 
+      // Replaced with the commit by deploy.yml, so a new deploy never pairs
+      // a cached shell.js with a new shell.wasm (or the other way round).
+      const BUILD_ID = "dev";
+
       // Initialize Emscripten Module
       window.talonRuntimeReady = new Promise((resolve) => {
         var Module = {
+          locateFile: function (path) {
+            return path + "?v=" + BUILD_ID;
+          },
           printErr: function (text) {
             console.error("[Talon Error]:", text);
           },
@@ -888,6 +895,12 @@
       updateLineNumbers();
     </script>
 
-    <script id="shell-script" async src="shell.js"></script>
+    <script>
+      const shellScript = document.createElement("script");
+      shellScript.id = "shell-script";
+      shellScript.async = true;
+      shellScript.src = "shell.js?v=" + BUILD_ID;
+      document.body.appendChild(shellScript);
+    </script>
   </body>
 </html>
