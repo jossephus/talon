@@ -211,6 +211,12 @@
         background: #dc2626;
       }
 
+      .run-button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+        transform: none;
+      }
+
       .run-button.stop:hover {
         background: #b91c1c;
       }
@@ -469,11 +475,11 @@
               </div>
             </div>
 
-            <button id="run-button" class="run-button">
+            <button id="run-button" class="run-button" disabled>
               <svg class="play-icon" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M8 5v14l11-7z" />
               </svg>
-              <span id="run-text">Run</span>
+              <span id="run-text">Loading…</span>
             </button>
           </div>
         </div>
@@ -561,7 +567,7 @@
         <!-- Footer -->
         <div class="canvas-footer">
           <span>Canvas: 800×450</span>
-          <span>Ready for Talon scripts</span>
+          <span id="runtime-status">Loading Talon runtime…</span>
         </div>
       </div>
     </div>
@@ -874,7 +880,32 @@
 
       // Replaced with the commit by deploy.yml, so a new deploy never pairs
       // a cached shell.js with a new shell.wasm (or the other way round).
-      const BUILD_ID = "37b52ce5cf4ccbf6d9a70d4be394815547e577d2";
+      const BUILD_ID = "b68a4ef41cd7cf8912eee4043b6c2dd65fc61f87";
+
+      const runtimeStatus = document.getElementById("runtime-status");
+
+      async function loadWasmWithProgress(url, imports) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          runtimeStatus.textContent = `Loading Talon runtime… ${(received / 1e6).toFixed(1)} MB`;
+        }
+        runtimeStatus.textContent = "Starting Talon runtime…";
+        const bytes = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.length;
+        }
+        return WebAssembly.instantiate(bytes, imports);
+      }
 
       // Initialize Emscripten Module
       window.talonRuntimeReady = new Promise((resolve) => {
@@ -886,8 +917,21 @@
             console.error("[Talon Error]:", text);
           },
           canvas: document.getElementById("canvas"),
+          // Download shell.wasm ourselves to show progress: on a slow
+          // connection it takes a while, and Run can't work until it's here.
+          instantiateWasm: function (imports, receiveInstance) {
+            loadWasmWithProgress(this.locateFile("shell.wasm"), imports)
+              .then(({ instance, module }) => receiveInstance(instance, module))
+              .catch((error) => {
+                runtimeStatus.textContent = "Failed to load the Talon runtime. Reload to try again.";
+                console.error("[Talon Error]: loading shell.wasm failed:", error);
+              });
+            return {};
+          },
           onRuntimeInitialized: function () {
             console.log("Talon runtime is ready.");
+            runtimeStatus.textContent = "Ready for Talon scripts";
+            if (!isRunning) setRunButtonIdle();
             resolve();
           },
         };
