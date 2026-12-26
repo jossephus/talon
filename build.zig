@@ -114,9 +114,18 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    // The bindings read raylib.h at comptime for function parameter names and
+    // enum members (see src/bindings/raylib_api.zig).
+    const raylib_header_files = b.addWriteFiles();
+    _ = raylib_header_files.addCopyFile(raylib_dep.path("src/raylib.h"), "raylib.h");
+    const raylib_header_mod = b.createModule(.{
+        .root_source_file = raylib_header_files.add("raylib_header.zig", "pub const source = @embedFile(\"raylib.h\");\n"),
+    });
+
     const c_imports: []const std.Build.Module.Import = &.{
         .{ .name = "wren_c", .module = wren_c_mod },
         .{ .name = "raylib_c", .module = raylib_c_mod },
+        .{ .name = "raylib_header", .module = raylib_header_mod },
     };
 
     const exe = b.addExecutable(.{
@@ -209,19 +218,40 @@ pub fn build(b: *std.Build) void {
 
     run_abc_step.dependOn(&run_abc.step);
 
-    const generator = b.addExecutable(.{
-        .name = "generator",
+    // `zig build test`: binds every foreign method in a real Wren VM and runs
+    // the binding tests. Needs no window.
+    const tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/bindings/generate/generate.zig"),
+            .root_source_file = b.path("src/bindings_test.zig"),
             .target = target,
             .optimize = optimize,
             .link_libc = true,
+            .imports = c_imports,
         }),
     });
+    tests.root_module.linkLibrary(wren_lib);
+    tests.root_module.linkLibrary(raylib_lib);
+    if (target.result.os.tag == .macos) addMacosFrameworkPaths(b, tests.root_module);
+    const test_step = b.step("test", "Run the binding tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
 
-    const generator_step = b.step("generator", "Generate raylib bindings from raylib_api.json");
-
-    const generator_run = b.addRunArtifact(generator);
-
-    generator_step.dependOn(&generator_run.step);
+    // `zig build api`: writes the generated Wren modules to zig-out/api, for
+    // reading or editor tooling.
+    const api_dump = b.addExecutable(.{
+        .name = "dump-api",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/dump_api.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = c_imports,
+            .link_libc = true,
+        }),
+    });
+    api_dump.root_module.linkLibrary(wren_lib);
+    api_dump.root_module.linkLibrary(raylib_lib);
+    if (target.result.os.tag == .macos) addMacosFrameworkPaths(b, api_dump.root_module);
+    const api_run = b.addRunArtifact(api_dump);
+    const api_dir = api_run.addOutputDirectoryArg("api");
+    const api_step = b.step("api", "Write the generated Wren modules to zig-out/api");
+    api_step.dependOn(&b.addInstallDirectory(.{ .source_dir = api_dir, .install_dir = .prefix, .install_subdir = "api" }).step);
 }

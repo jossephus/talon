@@ -25,9 +25,10 @@ pub const WrenForeignMethodFn = fn (?*wren.WrenVM) callconv(.c) void;
 
 const Bindings = @import("bindings/index.zig");
 
-const raylib = @embedFile("bindings/raylib.wren");
+// `raylib` and `math` are generated from their binding tables.
+const raylib = Bindings.raylib.source;
 const builtinWren = @embedFile("bindings/builtin.wren");
-const math = @embedFile("bindings/math.wren");
+const math = Bindings.math.source;
 const embed = @embedFile("bindings/embed.wren");
 
 pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else std.heap.c_allocator;
@@ -74,13 +75,12 @@ pub fn bindForiegnClass(vm: ?*wren.WrenVM, module: [*c]const u8, className: [*c]
 
     const name = std.mem.concat(allocator, u8, &[_][]const u8{
         mod, ".", class,
-    }) catch unreachable;
+    }) catch return methods;
 
-    const foreign_class_binding = Bindings.ForeignClassBindings.get(name) orelse null;
+    defer allocator.free(name);
 
-    if (foreign_class_binding) |binding| {
-        methods.allocate = binding.allocate;
-        methods.finalize = finalize_binding_foreign_classes;
+    if (Bindings.ForeignClassBindings.get(name)) |allocate| {
+        methods.allocate = allocate;
     }
 
     return methods;
@@ -94,14 +94,12 @@ pub fn bindForeignMethod(vm: ?*wren.WrenVM, module: [*c]const u8, className: [*c
     const sign = std.mem.span(signature);
 
     const name = std.mem.concat(allocator, u8, &[_][]const u8{
-        mod, ".", class, ".", sign,
-    }) catch unreachable;
+        mod, ".", class, ".", if (isStatic) "static " else "", sign,
+    }) catch return null;
 
     defer allocator.free(name);
 
-    const binding_method = Bindings.ForeignMethodBindings.get(name) orelse null;
-
-    if (binding_method) |method| {
+    if (Bindings.ForeignMethodBindings.get(name)) |method| {
         return method;
     }
 
@@ -314,12 +312,6 @@ pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]cons
         return module;
     }
     return module;
-}
-
-pub fn finalize_binding_foreign_classes(data: ?*anyopaque) callconv(.c) void {
-    // TODO: we are using the same finlizer for everyone, this will be changed if i ever get any usecase
-    // to use finalizer for
-    _ = .{data};
 }
 
 pub fn wren_load_foreign_function(vm: ?*wren.WrenVM) callconv(.c) void {

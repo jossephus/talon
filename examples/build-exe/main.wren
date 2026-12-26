@@ -44,8 +44,8 @@ while (i < MAX_BUILDINGS) {
 var camera = Camera2D.new(
   Vector2.new(screenWidth / 2.0, screenHeight / 2.0), 
   Vector2.new(player.x + 20.0, player.y + 20.0),
-  1.0,
-  0.0
+  0.0,
+  1.0
 )
 
 Raylib.setTargetFPS(60)               // Set our game to run at 60 frames-per-secon
