@@ -4,6 +4,8 @@
 //!   * the functions declared in the header itself (not in its includes),
 //!     with their parameter names,
 //!   * each enum (named by its typedef) and its members,
+//!   * each struct (named by its typedef) and the other typedefs naming it
+//!     (`typedef Texture Texture2D;`),
 //!   * the `// comment` at the end of each declaration's line, as docs.
 //!
 //! Types and values still come from translate-c; this only provides names.
@@ -74,6 +76,12 @@ pub fn main(init: std.process.Init) !void {
         \\    members: []const Member,
         \\};
         \\
+        \\/// `alias` is another typedef name for struct `target`.
+        \\pub const Alias = struct {
+        \\    alias: []const u8,
+        \\    target: []const u8,
+        \\};
+        \\
         \\
     );
 
@@ -125,6 +133,38 @@ pub fn main(init: std.process.Init) !void {
             try w.writeAll(" },\n");
         }
         try w.writeAll("    } },\n");
+    }
+    try w.writeAll("};\n\n");
+
+    // Structs: `typedef struct X {...} X;` is a struct, `typedef X Y;` an
+    // alias. Forward-declared (incomplete) structs are skipped.
+    var aliases: std.ArrayList([2][]const u8) = .empty;
+    try w.writeAll("pub const structs = [_][]const u8{\n");
+    for (tree.root_decls.items) |decl| {
+        const td = switch (decl.get(&tree)) {
+            .typedef => |td| td,
+            else => continue,
+        };
+        if (locs[td.name_tok].id != source.id) continue;
+        const rec = td.qt.get(&comp, .@"struct") orelse continue;
+        if (rec.fields.len == 0 or rec.isAnonymous(&comp)) continue;
+        const name = tree.tokSlice(td.name_tok);
+        const target = rec.name.lookup(&comp);
+        if (std.mem.eql(u8, name, target)) {
+            try w.writeAll("    ");
+            try writeString(w, name);
+            try w.writeAll(",\n");
+        } else {
+            try aliases.append(arena, .{ name, target });
+        }
+    }
+    try w.writeAll("};\n\npub const aliases = [_]Alias{\n");
+    for (aliases.items) |a| {
+        try w.writeAll("    .{ .alias = ");
+        try writeString(w, a[0]);
+        try w.writeAll(", .target = ");
+        try writeString(w, a[1]);
+        try w.writeAll(" },\n");
     }
     try w.writeAll("};\n");
 

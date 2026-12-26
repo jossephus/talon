@@ -7,7 +7,7 @@ const wren = common.wren;
 const marshal = @import("marshal.zig");
 const builtin_bindings = @import("builtin.zig");
 
-pub const raylib = @import("raylib_api.zig");
+pub const raylib = @import("raylib.zig").module;
 pub const math = @import("math.zig");
 
 pub const WrenForeignMethodFn = fn (?*wren.WrenVM) callconv(.c) void;

@@ -1,10 +1,14 @@
 //! Generic Wren <-> C marshalling, driven by comptime type reflection.
 //!
-//! A binding module (see `raylib_api.zig`) describes *what* to expose: a list
-//! of C structs that become Wren foreign classes, and a list of functions.
-//! Everything else — reading arguments out of Wren slots, type checking them,
-//! calling the function, and turning the result back into a Wren value — is
-//! derived here from the functions' Zig types (as produced by translate-c).
+//! `Module` turns a C header into a Wren module. The functions, structs and
+//! enums come from the metadata gen_meta.zig extracts with arocc; their
+//! types come from translate-c. A binding file (see `raylib.zig`) only adds
+//! what the header can't say: which pointers are arrays, who frees what, and
+//! extra methods.
+//!
+//! `Binder` does the per-call work: reading arguments out of Wren slots, type
+//! checking them, calling the function, and turning the result back into a
+//! Wren value.
 //!
 //! Foreign objects carry a type tag in front of the C value. Passing a `Color`
 //! where a `Rectangle` is expected raises a Wren runtime error instead of
@@ -619,5 +623,295 @@ pub fn Binder(
             }
             return s;
         }
+    };
+}
+
+// -------------------------------------------------------------------------
+// Whole modules
+// -------------------------------------------------------------------------
+
+/// A hand-written foreign method, for the rare binding that doesn't fit the
+/// generated wrapper. `params` is the Wren parameter list, e.g. "a, b".
+pub const Raw = struct {
+    func: ForeignMethod,
+    params: []const u8,
+};
+
+/// Generates a Wren module from a C header:
+///
+///   * every function in `meta.functions` becomes a static method on
+///     `config.class` (`InitWindow` -> `Raylib.initWindow(width, height, title)`),
+///   * every struct in `meta.structs` becomes a foreign class with
+///     constructors, field accessors and `toString`, and every alias in
+///     `meta.aliases` a module variable naming it,
+///   * every enum in `meta.enums` becomes a class of constants.
+///
+/// `c` is the translate-c module and `meta` the module written by
+/// gen_meta.zig. `config` also holds:
+///
+///   * `name`, `class`: the Wren module and the class holding the functions,
+///   * `free`: frees memory the library hands over (`Spec.ret_owned`),
+///   * `specs`: `.{ "CName", value }` pairs, where value is a `Spec`, a Zig
+///     function bound in place of the C one, or a `Raw`,
+///   * `extras`: `.{ "Class", .static or .method, "wrenName", function }`,
+///   * `class_bodies`: `.{ "Class", "extra Wren code" }`,
+///   * `enum_aliases`: `.{ "NewName", "EnumName" }` (an enum copied under
+///     another name).
+///
+/// A function whose signature can't be marshalled, and that has no `specs`
+/// entry, fails the build with a list of everything that needs a decision.
+pub fn Module(comptime c: type, comptime meta: type, comptime config: anytype) type {
+    return struct {
+        const module = config.name;
+
+        /// Every complete struct in the header, as a foreign class.
+        pub const classes: []const ClassDef = blk: {
+            var out: [meta.structs.len]ClassDef = undefined;
+            for (meta.structs, &out) |s, *d| d.* = .{ .name = s, .T = @field(c, s) };
+            const final = out;
+            break :blk &final;
+        };
+
+        pub const B = Binder(module, classes, config.free);
+        const Kind = B.Kind;
+
+        /// Resolves typedef aliases (`Texture2D` -> `Texture`).
+        fn canonical(comptime class: []const u8) []const u8 {
+            for (meta.aliases) |a| if (std.mem.eql(u8, a.alias, class)) return a.target;
+            return class;
+        }
+
+        fn findFunction(comptime name: []const u8) bool {
+            for (meta.functions) |f| if (std.mem.eql(u8, f.name, name)) return true;
+            return false;
+        }
+
+        fn specFor(comptime name: []const u8) ?usize {
+            for (config.specs, 0..) |s, i| if (std.mem.eql(u8, s[0], name)) return i;
+            return null;
+        }
+
+        fn docLine(comptime doc: []const u8) []const u8 {
+            return if (doc.len == 0) "" else "  // " ++ doc ++ "\n";
+        }
+
+        const Decl = struct {
+            class: []const u8,
+            line: []const u8,
+            method: Method,
+        };
+
+        fn methodKey(comptime class: []const u8, comptime kind: Kind, comptime sig: []const u8) []const u8 {
+            return module ++ "." ++ class ++ "." ++ (if (kind == .static) "static " else "") ++ sig;
+        }
+
+        fn bindFn(
+            comptime class: []const u8,
+            comptime kind: Kind,
+            comptime name: []const u8,
+            comptime f: anytype,
+            comptime spec: Spec,
+            comptime names: []const []const u8,
+            comptime doc: []const u8,
+        ) Decl {
+            const F = @TypeOf(f);
+            const sig = B.signature(name, B.arity(F, kind, spec));
+            const prefix = if (kind == .static) "  foreign static " else "  foreign ";
+            return .{
+                .class = class,
+                .line = docLine(doc) ++ prefix ++ name ++ "(" ++ B.paramList(names, F, kind, spec) ++ ")\n",
+                .method = .{ .key = methodKey(class, kind, sig), .func = B.wrap(f, kind, class ++ "." ++ sig, spec) },
+            };
+        }
+
+        /// A `T *` parameter followed by a count is an array, which must be
+        /// declared in `Spec.arrays` (otherwise it would be treated as a
+        /// single object).
+        fn looksLikeArray(comptime F: type, comptime spec: Spec, comptime names: []const []const u8) ?[]const u8 {
+            const params = @typeInfo(F).@"fn".params;
+            if (names.len != params.len) return null;
+            for (params, 0..) |p, i| {
+                const P = p.type.?;
+                if (@typeInfo(P) != .pointer or P == [*c]const u8 or i + 1 >= names.len) continue;
+                if (std.mem.indexOfScalar(usize, spec.out, i + 1) != null) continue;
+                const next = names[i + 1];
+                const counted = std.mem.indexOf(u8, next, "ount") != null or std.mem.eql(u8, next, "instances");
+                if (!counted) continue;
+                for (spec.arrays) |a| {
+                    if (a[0] == i) break;
+                } else return std.fmt.comptimePrint("param {d} ({s}) is followed by {s}: add it to `arrays`", .{ i, names[i], next });
+            }
+            return null;
+        }
+
+        fn check(comptime problems: []const u8, comptime fname: []const u8, comptime F: type, comptime spec: Spec, comptime names: []const []const u8) []const u8 {
+            var p = problems;
+            if (B.unsupported(F, spec)) |why| p = p ++ "\n  " ++ fname ++ ": " ++ why;
+            if (looksLikeArray(F, spec, names)) |why| p = p ++ "\n  " ++ fname ++ ": " ++ why;
+            return p;
+        }
+
+        const decls: []const Decl = blk: {
+            @setEvalBranchQuota(50_000_000);
+            var out: []const Decl = &.{};
+            var problems: []const u8 = "";
+
+            for (meta.functions) |func| {
+                const wren_name = wrenName(func.name);
+                if (specFor(func.name)) |si| {
+                    const value = config.specs[si][1];
+                    const V = @TypeOf(value);
+                    if (V == Spec) {
+                        if (value.exclude != null) continue;
+                        const f = @field(c, func.name);
+                        problems = check(problems, func.name, @TypeOf(f), value, func.params);
+                        out = out ++ &[_]Decl{bindFn(config.class, .static, wren_name, f, value, func.params, func.doc)};
+                    } else if (V == Raw) {
+                        const sig = B.signature(wren_name, std.mem.count(u8, value.params, ",") + 1);
+                        out = out ++ &[_]Decl{.{
+                            .class = config.class,
+                            .line = docLine(func.doc) ++ "  foreign static " ++ wren_name ++ "(" ++ value.params ++ ")\n",
+                            .method = .{ .key = methodKey(config.class, .static, sig), .func = value.func },
+                        }};
+                    } else {
+                        // A Zig function bound in place of the C one.
+                        out = out ++ &[_]Decl{bindFn(config.class, .static, wren_name, value, .{}, func.params, func.doc)};
+                    }
+                    continue;
+                }
+
+                if (!@hasDecl(c, func.name)) {
+                    problems = problems ++ "\n  " ++ func.name ++ ": not found by translate-c";
+                    continue;
+                }
+                const f = @field(c, func.name);
+                const before = problems.len;
+                problems = check(problems, func.name, @TypeOf(f), .{}, func.params);
+                if (problems.len != before) continue;
+                out = out ++ &[_]Decl{bindFn(config.class, .static, wren_name, f, .{}, func.params, func.doc)};
+            }
+
+            // A spec for a function the header no longer has would silently do nothing.
+            for (config.specs) |s| {
+                if (!findFunction(s[0]))
+                    problems = problems ++ "\n  " ++ s[0] ++ ": listed in `specs` but not in the header";
+            }
+
+            if (problems.len != 0)
+                @compileError(module ++ ": these functions need an entry in `specs`:" ++ problems);
+
+            for (config.extras) |e| {
+                out = out ++ &[_]Decl{bindFn(canonical(e[0]), e[1], e[2], e[3], .{}, &.{}, "")};
+            }
+
+            // Field accessors.
+            for (classes) |cls| {
+                for (@typeInfo(cls.T).@"struct".fields) |field| {
+                    if (!B.fieldReadable(field.type)) continue;
+                    out = out ++ &[_]Decl{.{
+                        .class = cls.name,
+                        .line = "  foreign " ++ field.name ++ "\n",
+                        .method = .{ .key = methodKey(cls.name, .method, field.name), .func = B.getter(cls.T, field.name) },
+                    }};
+                    if (!B.fieldWritable(field.type)) continue;
+                    out = out ++ &[_]Decl{.{
+                        .class = cls.name,
+                        .line = "  foreign " ++ field.name ++ "=(value)\n",
+                        .method = .{ .key = methodKey(cls.name, .method, field.name ++ "=(_)"), .func = B.setter(cls.T, field.name) },
+                    }};
+                }
+            }
+
+            const final = out;
+            break :blk final;
+        };
+
+        /// Foreign method bindings.
+        pub const methods: []const Method = blk: {
+            var out: [decls.len]Method = undefined;
+            for (decls, &out) |d, *m| m.* = d.method;
+            const final = out;
+            break :blk &final;
+        };
+
+        /// Foreign class allocators.
+        pub const foreign_classes: []const Class = blk: {
+            var out: [classes.len]Class = undefined;
+            for (classes, &out) |cls, *fc| fc.* = .{ .key = module ++ "." ++ cls.name, .allocate = B.allocator(cls.T) };
+            const final = out;
+            break :blk &final;
+        };
+
+        fn classLines(comptime class: []const u8) []const []const u8 {
+            var lines: []const []const u8 = &.{};
+            for (decls) |d| {
+                if (std.mem.eql(u8, d.class, class)) lines = lines ++ &[_][]const u8{d.line};
+            }
+            return lines;
+        }
+
+        fn classBody(comptime class: []const u8) []const u8 {
+            for (config.class_bodies) |b| if (std.mem.eql(u8, canonical(b[0]), class)) return b[1];
+            return "";
+        }
+
+        fn constructors(comptime T: type) []const u8 {
+            const fields = @typeInfo(T).@"struct".fields;
+            var s: []const u8 = "  construct new() {}\n";
+            if (B.fullConstructor(T) and fields.len <= 16) { // Wren allows 16 parameters
+                s = s ++ "  construct new(";
+                for (fields, 0..) |f, i| s = s ++ (if (i == 0) "" else ", ") ++ f.name;
+                s = s ++ ") {}\n";
+            }
+            return s;
+        }
+
+        fn toStringMethod(comptime name: []const u8, comptime T: type) []const u8 {
+            var s: []const u8 = "  toString { \"" ++ name ++ "(";
+            var first = true;
+            for (@typeInfo(T).@"struct".fields) |f| {
+                if (!B.fieldReadable(f.type)) continue;
+                s = s ++ (if (first) "" else ", ") ++ f.name ++ ": %(" ++ f.name ++ ")";
+                first = false;
+            }
+            return s ++ ")\" }\n";
+        }
+
+        fn enumClass(comptime name: []const u8, comptime members: anytype) []const u8 {
+            var s: []const u8 = "\nclass " ++ name ++ " {\n";
+            for (members) |m| {
+                if (!@hasDecl(c, m.name)) @compileError("enum constant " ++ m.name ++ " not found by translate-c");
+                const doc = if (m.doc.len == 0) "" else " // " ++ m.doc;
+                s = s ++ std.fmt.comptimePrint("  static {s} {{ {d} }}{s}\n", .{ m.name, @field(c, m.name), doc });
+            }
+            return s ++ "}\n";
+        }
+
+        /// The Wren source of the module.
+        pub const source: [:0]const u8 = blk: {
+            @setEvalBranchQuota(50_000_000);
+            var parts: []const []const u8 = &.{
+                "// Generated by src/bindings/marshal.zig. Run `zig build api` to see it.\n\nclass " ++ config.class ++ " {\n",
+            };
+            parts = parts ++ classLines(config.class) ++ &[_][]const u8{"}\n"};
+
+            for (classes) |cls| {
+                parts = parts ++ &[_][]const u8{ "\nforeign class " ++ cls.name ++ " {\n", constructors(cls.T) };
+                parts = parts ++ classLines(cls.name);
+                parts = parts ++ &[_][]const u8{ toStringMethod(cls.name, cls.T), classBody(cls.name), "}\n" };
+            }
+
+            parts = parts ++ &[_][]const u8{"\n"};
+            for (meta.aliases) |a| parts = parts ++ &[_][]const u8{"var " ++ a.alias ++ " = " ++ a.target ++ "\n"};
+
+            for (meta.enums) |e| {
+                parts = parts ++ &[_][]const u8{enumClass(e.name, e.members)};
+                for (config.enum_aliases) |a| {
+                    if (std.mem.eql(u8, a[1], e.name)) parts = parts ++ &[_][]const u8{enumClass(a[0], e.members)};
+                }
+            }
+
+            break :blk z(join(parts));
+        };
     };
 }

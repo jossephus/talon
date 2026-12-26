@@ -116,7 +116,7 @@ pub fn build(b: *std.Build) void {
 
     // translate-c drops parameter names, enum groupings and doc comments, so
     // raylib.h is also parsed with arocc at build time into `raylib_meta`
-    // (see src/bindings/gen_meta.zig and src/bindings/raylib_api.zig).
+    // (see src/bindings/gen_meta.zig and marshal.zig `Module`).
     const aro_dep = b.dependency("aro", .{ .target = b.graph.host, .optimize = .debug });
     const gen_meta = b.addExecutable(.{
         .name = "gen-meta",
