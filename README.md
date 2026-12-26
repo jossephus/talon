@@ -14,8 +14,7 @@ The goal of this project is to eventually become stable enough to satisfy my nee
 
 - [Raylib Functions](#raylib-functions)
 - [Hot Reload on File Change](#hot-reload-on-file-change)
-- [Build Executable files for Linux/Windows](#build-executable-files-for-linuxwindows)
-- [Build Wasm using emscripten for ur talon games](#build-html-files)
+- [Build your game for Linux/Windows/macOS and the web](#build-your-game)
 - [Use dynamic libraries (.so, .dll) to add functionalities](#use-dynamic-libraries-sodll-to-to-add-functionalities)
 - [Playground](#playground)
 - ... and many others
@@ -104,26 +103,39 @@ talon --hot index.wren
 
 TODO: At its current status we are rerunning the whole program but it will need some work so we can reload the parts that get changed.
 
-#### Build Executable files for Linux/Windows
+#### Build your game
 
-We use docker to provide linux/windows builds for talon. When you are ready to distribute your game for windows/linux users you can run
+Talon can turn your game into a standalone executable or a web page. All you need is [Zig](https://ziglang.org/download/) 0.17. Emscripten is downloaded by Zig for web builds; there is nothing else to install.
 
-```sh
-$ talon init-exe index.wren
-```
-
-Two files with name Dockerfile and docker-compose.yml will be created for you and then You can use 'docker compose up --build -d' which will create windows/linux builds in ur current dist/ folder.
-
-#### Build HTML files
-
-We use emscripten to give u a working implementation of ur raylib games. This also depends on docker and you can run
+In your game's folder:
 
 ```sh
-$ talon init-wasm index.wren
-$ docker compose up --build -d
+$ talon init main.wren
+$ zig fetch --save=talon git+https://github.com/jossephus/talon
 ```
 
-You can then see ur wasm builds in dist/ folder
+`talon init` writes a `build.zig` and a `build.zig.zon`. Every `.wren` file in the folder is compiled into the game. Then:
+
+```sh
+$ zig build run                                     # build and run it
+$ zig build -Dtarget=x86_64-windows                 # zig-out/bin/<name>.exe
+$ zig build -Dtarget=wasm32-emscripten              # web page in zig-out/www
+$ zig build run -Dtarget=wasm32-emscripten          # web page, served locally
+```
+
+If your game loads files (textures, sounds...), list their folders in `build.zig` so web builds package them:
+
+```zig
+talon.addGame(b, .{
+    .name = "breakout",
+    .main = "main.wren",
+    .target = b.standardTargetOptions(.{}),
+    .optimize = b.standardOptimizeOption(.{}),
+    .assets = &.{"res"},
+});
+```
+
+See [examples/breakout](examples/breakout) for a complete project.
 
 #### Use dynamic libraries (.so, .dll) to to add functionalities
 

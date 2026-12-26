@@ -1,0 +1,17 @@
+const std = @import("std");
+const talon = @import("talon");
+
+// zig build run                                     native build, then run it
+// zig build -Dtarget=wasm32-emscripten              web build in zig-out/www
+// zig build run -Dtarget=wasm32-emscripten          web build, served locally
+pub fn build(b: *std.Build) void {
+    talon.addGame(b, .{
+        .name = "{{name}}",
+        .main = "{{main}}",
+        .target = b.standardTargetOptions(.{}),
+        .optimize = b.standardOptimizeOption(.{}),
+        // Folders your game loads files from (textures, sounds...). Web builds
+        // need them listed so they get packaged with the game.
+        // .assets = &.{"res"},
+    });
+}

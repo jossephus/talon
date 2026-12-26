@@ -4,7 +4,7 @@ on:
 name: Deploy
 
 jobs:
-  release:
+  deploy:
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -13,17 +13,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
+      # emscripten comes from the emsdk zig dependency; only Zig is needed.
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
         with:
-          nix_path: nixpkgs=channel:nixos-unstable
+          version: 0.17.0
 
-      - run: nix develop -L --verbose
+      - name: Build playground
+        working-directory: examples/playground
+        run: zig build -Doptimize=ReleaseSmall
 
-      - name: build-emscripten
-        run: cd examples/playground &&  nix develop -c zig build -Dtarget=wasm32-emscripten -Doptimize=ReleaseSmall
-
-      - name: Deploy to Github Pages
+      - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}

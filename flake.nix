@@ -36,7 +36,6 @@
           libXcursor
           libXi
           zigpkgs."0.17.0"
-          emscripten
           python3
         ];
         # On macOS use mkShellNoCC: the Nix C toolchain injects its own SDK and
@@ -49,12 +48,6 @@
           nativeBuildInputs = with pkgs; [cmake pkg-config ncurses fontconfig freetype];
           shellHook = ''
             export SHELL=/usr/bin/bash
-            if [ ! -d $(pwd)/.emscripten_cache-${pkgs.emscripten.version} ]; then
-              cp -R ${pkgs.emscripten}/share/emscripten/cache/ $(pwd)/.emscripten_cache-${pkgs.emscripten.version}
-              chmod u+rwX -R $(pwd)/.emscripten_cache-${pkgs.emscripten.version}
-            fi
-            export EM_CACHE=$(pwd)/.emscripten_cache-${pkgs.emscripten.version}
-            echo emscripten cache dir: $EM_CACHE
           '';
         };
       }

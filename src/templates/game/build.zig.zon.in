@@ -1,0 +1,8 @@
+.{
+    .name = .{{name}},
+    .version = "0.0.0",
+    .fingerprint = {{fingerprint}}, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{},
+    .paths = .{""},
+}
