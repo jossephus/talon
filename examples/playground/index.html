@@ -812,16 +812,11 @@
 
         try {
           if (window.Module && window.Module.cwrap) {
-            const runCFunction = window.Module.cwrap(
-              "run",
-              null,
-              ["string", "int"],
-              {
-                async: true,
-              },
-            );
+            const runCFunction = window.Module.cwrap("run", null, ["string"], {
+              async: true,
+            });
 
-            activeRunPromise = runCFunction(script, script.length);
+            activeRunPromise = runCFunction(script);
             await activeRunPromise;
           }
         } catch (error) {

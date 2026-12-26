@@ -8,8 +8,7 @@ const Watcher = switch (builtin.target.os.tag) {
     .windows => @import("WindowsWatcher.zig"),
     else => @compileError("unsupported platform"),
 };
-const runProgramHot = @import("../main.zig").runProgramHot;
-pub var stop_signal = std.atomic.Value(bool).init(false);
+const runtime = @import("../runtime.zig");
 var program_thread: ?std.Thread = null;
 
 pub const ServeEvent = union(enum) {
@@ -23,20 +22,15 @@ const RunContext = struct {
     path: []const u8,
 };
 
-pub const VmContext = struct {
-    stop_signal: *std.atomic.Value(bool),
-};
-
-fn runProgramThreadFn(context: RunContext) !void {
-    // It's now the responsibility of `runProgram` to accept this
-    // stop_signal and check it periodically inside its own loops.
-    try runProgramHot(context.path, &stop_signal);
+fn runProgramThreadFn(context: RunContext) void {
+    // Returns once the game loop sees the stop request
+    // (`Raylib.windowShouldClose()` / `Build.shouldStop()`).
+    _ = runtime.runFile(context.path) catch |err| {
+        std.log.err("failed to run {s}: {s}", .{ context.path, @errorName(err) });
+    };
 }
 
 fn startProgramThread(gpa: std.mem.Allocator, path: []const u8) !void {
-    // Ensure the signal is false before starting.
-    stop_signal.store(false, .release);
-
     const context = RunContext{
         .gpa = gpa,
         .path = path,
@@ -115,14 +109,12 @@ pub fn hot(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !void {
                 build_lock.lockUncancelable(io);
                 // try runProgram(path);
 
-                stop_signal.store(true, .release);
+                runtime.requestStop();
 
                 if (program_thread) |thread| {
                     thread.join();
                     program_thread = null;
                 }
-
-                stop_signal.store(true, .release);
 
                 try startProgramThread(gpa, path);
 

@@ -28,11 +28,14 @@ const Bindings = @import("bindings/index.zig");
 const builtinWren = @embedFile("bindings/builtin.wren");
 const embed = @embedFile("bindings/embed.wren");
 
-pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else std.heap.c_allocator;
+/// libc's allocator everywhere. On emscripten this matters: wren, raylib and
+/// emscripten's own runtime all use libc malloc, and `std.heap.wasm_allocator`
+/// would grow linear memory behind its back.
+pub const allocator = std.heap.c_allocator;
 
-//var map = std.StringHashMap(*const fn (?*wren.WrenVM) callconv(.c) void).init(
-//allocator,
-//);
+/// Set by `runtime.requestStop()` (hot reload, the web playground's Stop
+/// button); makes `Raylib.windowShouldClose()` and `Build.shouldStop()` true.
+pub var stop_requested = std.atomic.Value(bool).init(false);
 
 const ForeignFunctionMap = struct {
     name: []const u8,
@@ -215,44 +218,6 @@ pub fn loadBuiltinModule(name: [*c]const u8) callconv(.c) wren.WrenLoadModuleRes
     };
 }
 
-pub fn loadModule(vm: ?*wren.WrenVM, name: [*c]const u8) callconv(.c) wren.WrenLoadModuleResult {
-    _ = .{ vm, name };
-    const mod = std.mem.span(name);
-
-    if (!std.fs.path.isAbsolute(mod) and !isRelative(mod)) {
-        return loadBuiltinModule(name);
-    }
-
-    const path = std.mem.concat(allocator, u8, &[_][]const u8{ std.mem.span(name), ".wren" }) catch return .{
-        .source = null,
-        .onComplete = null,
-    };
-
-    defer allocator.free(path);
-
-    // Read the whole module. A fixed-size buffer here used to silently
-    // truncate modules larger than 8KB (see issue #2).
-    // `cwd().readFileAlloc` handles both relative and absolute paths.
-    const script = std.Io.Dir.cwd().readFileAlloc(io(), path, allocator, .limited(max_module_size)) catch |err| {
-        std.log.err("Failed to read file: {s} {s}\n", .{ @errorName(err), path });
-        return .{
-            .source = null,
-            .onComplete = null,
-        };
-    };
-    defer allocator.free(script);
-
-    const source = allocator.dupeSentinel(u8, script, 0) catch return .{
-        .source = null,
-        .onComplete = null,
-    };
-
-    return .{
-        .source = source,
-        .onComplete = freeModuleSource,
-    };
-}
-
 pub const max_module_size = 64 * 1024 * 1024;
 
 /// onComplete callback for modules whose source was heap-allocated with `allocator`.
@@ -278,39 +243,6 @@ pub fn isRelative(path: []const u8) bool {
     }
 
     return false;
-}
-
-pub fn resolveModule(vm: ?*wren.WrenVM, importer: [*c]const u8, module: [*c]const u8) callconv(.c) ?[*:0]const u8 {
-    _ = .{ importer, module, vm };
-    const imp = std.mem.span(importer);
-    const mod = std.mem.span(module);
-
-    if (!std.fs.path.isAbsolute(mod) and !isRelative(mod)) {
-        return module;
-    }
-
-    // TODO: There is a lot of noise here
-    if (isRelative(mod)) {
-        const resolved =
-            std.fs.path.resolveAllocPosix(allocator, &[_][]const u8{
-                std.fs.path.dirname(imp) orelse ".",
-                mod,
-            }) catch return null;
-
-        const final = if (std.mem.startsWith(u8, resolved, "." ++ std.fs.path.sep_str)) resolved else std.mem.concat(allocator, u8, &[_][]const u8{ ".", "/", resolved }) catch |err| {
-            std.log.err("Failed to open file: {s} \n", .{@errorName(err)});
-            return null;
-        };
-
-        std.debug.print("Importer {s}\n", .{final});
-        const path = allocator.dupeSentinel(u8, resolved, 0) catch |err| {
-            std.log.err("Failed to open file: {s}\n", .{@errorName(err)});
-            return null;
-        };
-        _ = path;
-        return module;
-    }
-    return module;
 }
 
 pub fn wren_load_foreign_function(vm: ?*wren.WrenVM) callconv(.c) void {

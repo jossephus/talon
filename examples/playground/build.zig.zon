@@ -1,19 +1,15 @@
 .{
-    .name = .build_exe,
+    .name = .playground,
 
     .version = "0.0.0",
 
-    .fingerprint = 0x7aca45f40a314ba8, // Changing this has security and trust implications.
+    .fingerprint = 0xdc1888489c6fc98c, // Changing this has security and trust implications.
 
     .minimum_zig_version = "0.17.0",
 
     .dependencies = .{
-        .tolan = .{ .path = "../../" },
-        .emsdk = .{
-            .url = "git+https://github.com/emscripten-core/emsdk#4.0.9",
-            .hash = "N-V-__8AAJl1DwBezhYo_VE6f53mPVm00R-Fk28NPW7P14EQ",
-        },
+        .talon = .{ .path = "../.." },
     },
 
-    .paths = .{ "build.zig", "build.zig.zon", "src", "shell.html" },
+    .paths = .{ "build.zig", "build.zig.zon", "main.zig", "index.html", "samples" },
 }

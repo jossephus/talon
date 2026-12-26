@@ -126,6 +126,13 @@ const excludes = .{
 
 const Overrides = struct {
     // rcore: window, shaders, misc
+
+    /// Also true once a stop was requested (hot reload, the web playground's
+    /// Stop button), so every `while (!Raylib.windowShouldClose())` game loop
+    /// can be stopped without the game having to check `Build.shouldStop()`.
+    pub fn WindowShouldClose() bool {
+        return common.stop_requested.load(.acquire) or r.WindowShouldClose();
+    }
     pub fn SetWindowIcons(images: []const r.Image) void {
         r.SetWindowIcons(cPtr(r.Image, images), cLen(images.len));
     }

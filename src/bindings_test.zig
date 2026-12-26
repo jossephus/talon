@@ -4,24 +4,12 @@
 
 const std = @import("std");
 const common = @import("common.zig");
-const wren = common.wren;
+const runtime = @import("runtime.zig");
 
-fn run(source: [*:0]const u8) !void {
+fn run(source: [:0]const u8) !void {
     // Silence raylib INFO logs on stdout so Zig's `--listen=-` test runner protocol isn't corrupted.
     common.r.SetTraceLogLevel(common.r.LOG_WARNING);
-    var config: wren.WrenConfiguration = undefined;
-    wren.wrenInitConfiguration(&config);
-    config.writeFn = common.writeFn;
-    config.errorFn = common.errorFn;
-    config.bindForeignClassFn = common.bindForiegnClass;
-    config.bindForeignMethodFn = common.bindForeignMethod;
-    config.loadModuleFn = common.loadModule;
-
-    const vm = wren.wrenNewVM(&config);
-    defer wren.wrenFreeVM(vm);
-
-    const result = wren.wrenInterpret(vm, "test", source);
-    try std.testing.expectEqual(@as(c_uint, wren.WREN_RESULT_SUCCESS), @as(c_uint, @intCast(result)));
+    try std.testing.expectEqual(runtime.Result.success, try runtime.runSource("test", source, null));
 }
 
 const prelude =
