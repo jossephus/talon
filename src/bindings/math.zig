@@ -73,16 +73,24 @@ const functions = .{
 pub const methods: []const marshal.Method = blk: {
     var out: [functions.len]marshal.Method = undefined;
     for (functions, &out) |f, *m| {
-        const sig = B.signature(f[0], B.arity(@TypeOf(f[1]), .static, .{}));
-        m.* = .{ .key = "math.Math.static " ++ sig, .func = B.wrap(f[1], .static, "Math." ++ sig, .{}) };
+        const sig = B.signature(f[0], B.arity(@TypeOf(f[1]), .static));
+        m.* = .{ .key = "math.Math.static " ++ sig, .func = B.wrap(f[1], .static, "Math." ++ sig) };
     }
     const final = out;
     break :blk &final;
 };
 
-pub const source: [:0]const u8 = blk: {
-    var parts: []const []const u8 = &.{"class Math {\n"};
-    for (functions) |f| parts = parts ++ &[_][]const u8{"  foreign static " ++ f[0] ++ "(" ++ f[2] ++ ")\n"};
-    parts = parts ++ &[_][]const u8{"}\n"};
-    break :blk marshal.z(marshal.join(parts));
-};
+pub fn writeSource(w: *std.Io.Writer) !void {
+    try w.writeAll("class Math {\n");
+    inline for (functions) |f| {
+        try w.print("  foreign static {s}({s})\n", .{ f[0], f[2] });
+    }
+    try w.writeAll("}\n");
+}
+
+pub fn allocSource(allocator: std.mem.Allocator) ![:0]u8 {
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    try writeSource(&out.writer);
+    return try allocator.dupeSentinel(u8, out.written(), 0);
+}

@@ -115,21 +115,33 @@ pub fn build(b: *std.Build) void {
     }
 
     // translate-c drops parameter names, enum groupings and doc comments, so
-    // raylib.h is also parsed with arocc at build time into `raylib_meta`
-    // (see src/bindings/gen_meta.zig and marshal.zig `Module`).
-    const aro_dep = b.dependency("aro", .{ .target = b.graph.host, .optimize = .debug });
+    // raylib.h is also parsed at build time via Zig's bundled Clang AST dump
+    // into `raylib_meta` (see src/bindings/gen_meta.zig).
+    const clang_ast = b.addSystemCommand(&.{
+        b.graph.zig_exe,
+        "clang",
+        "-x",
+        "c",
+        "-Xclang",
+        "-ast-dump=json",
+        "-fsyntax-only",
+        "-isystem",
+    });
+    clang_ast.addDirectoryArg(.{ .cwd_relative = b.pathJoin(&.{ b.graph.zig_lib_directory.path.?, "include" }) });
+    clang_ast.addFileArg(raylib_dep.path("src/raylib.h"));
+    const raylib_ast_json = clang_ast.captureStdOut(.{});
+
     const gen_meta = b.addExecutable(.{
         .name = "gen-meta",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/bindings/gen_meta.zig"),
             .target = b.graph.host,
             .optimize = .debug,
-            .imports = &.{.{ .name = "aro", .module = aro_dep.module("aro") }},
         }),
     });
     const gen_meta_run = b.addRunArtifact(gen_meta);
+    gen_meta_run.addFileArg(raylib_ast_json);
     gen_meta_run.addFileArg(raylib_dep.path("src/raylib.h"));
-    gen_meta_run.addDirectoryArg(aro_dep.path("include"));
     const raylib_meta_mod = b.createModule(.{
         .root_source_file = gen_meta_run.addOutputFileArg("raylib_meta.zig"),
     });

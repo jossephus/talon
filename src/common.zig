@@ -25,10 +25,7 @@ pub const WrenForeignMethodFn = fn (?*wren.WrenVM) callconv(.c) void;
 
 const Bindings = @import("bindings/index.zig");
 
-// `raylib` and `math` are generated from their binding tables.
-const raylib = Bindings.raylib.source;
 const builtinWren = @embedFile("bindings/builtin.wren");
-const math = Bindings.math.source;
 const embed = @embedFile("bindings/embed.wren");
 
 pub const allocator = if (builtin.target.cpu.arch.isWasm()) std.heap.wasm_allocator else std.heap.c_allocator;
@@ -183,9 +180,10 @@ pub fn loadModuleComplete(vm: ?*wren.WrenVM, name: [*c]const u8, result: wren.Wr
 
 pub fn loadBuiltinModule(name: [*c]const u8) callconv(.c) wren.WrenLoadModuleResult {
     if (std.mem.eql(u8, "raylib", std.mem.span(name))) {
+        const source = Bindings.raylib.allocSource(allocator) catch return .{ .source = null, .onComplete = null };
         return .{
-            .source = raylib,
-            .onComplete = loadModuleComplete,
+            .source = source,
+            .onComplete = freeModuleSource,
         };
     }
 
@@ -197,9 +195,10 @@ pub fn loadBuiltinModule(name: [*c]const u8) callconv(.c) wren.WrenLoadModuleRes
     }
 
     if (std.mem.eql(u8, "math", std.mem.span(name))) {
+        const source = Bindings.math.allocSource(allocator) catch return .{ .source = null, .onComplete = null };
         return .{
-            .source = math,
-            .onComplete = loadModuleComplete,
+            .source = source,
+            .onComplete = freeModuleSource,
         };
     }
 
