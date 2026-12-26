@@ -468,10 +468,11 @@ pub fn addWebApp(b: *std.Build, talon: *std.Build.Dependency, options: WebAppOpt
         .small => emcc.addArg("-Oz"),
     }
     emcc.addArgs(&.{
+        // raylib is built for GLES2 (its web default), which maps to WebGL1,
+        // where VAOs come from OES_vertex_array_object. No FULL_ES2/ES3:
+        // raylib only uses vertex buffers, and emscripten's client-side array
+        // emulation throws on attribute indices plain WebGL ignores.
         "-sUSE_GLFW=3",
-        "-sMIN_WEBGL_VERSION=2",
-        "-sMAX_WEBGL_VERSION=2",
-        "-sFULL_ES3=1",
         "-sALLOW_MEMORY_GROWTH=1",
         // Lets Wren's `while (!Raylib.windowShouldClose())` loop run in the
         // browser: raylib yields to the page each frame.

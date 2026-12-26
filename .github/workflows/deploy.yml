@@ -23,6 +23,9 @@ jobs:
         working-directory: examples/playground
         run: zig build -Doptimize=ReleaseSmall
 
+      - name: Version shell.js and shell.wasm URLs
+        run: sed -i 's/const BUILD_ID = "dev";/const BUILD_ID = "${{ github.sha }}";/' examples/playground/zig-out/www/index.html && grep -q '${{ github.sha }}' examples/playground/zig-out/www/index.html
+
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
         with:
