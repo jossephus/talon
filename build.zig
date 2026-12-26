@@ -114,18 +114,30 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // The bindings read raylib.h at comptime for function parameter names and
-    // enum members (see src/bindings/raylib_api.zig).
-    const raylib_header_files = b.addWriteFiles();
-    _ = raylib_header_files.addCopyFile(raylib_dep.path("src/raylib.h"), "raylib.h");
-    const raylib_header_mod = b.createModule(.{
-        .root_source_file = raylib_header_files.add("raylib_header.zig", "pub const source = @embedFile(\"raylib.h\");\n"),
+    // translate-c drops parameter names, enum groupings and doc comments, so
+    // raylib.h is also parsed with arocc at build time into `raylib_meta`
+    // (see src/bindings/gen_meta.zig and src/bindings/raylib_api.zig).
+    const aro_dep = b.dependency("aro", .{ .target = b.graph.host, .optimize = .debug });
+    const gen_meta = b.addExecutable(.{
+        .name = "gen-meta",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/bindings/gen_meta.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+            .imports = &.{.{ .name = "aro", .module = aro_dep.module("aro") }},
+        }),
+    });
+    const gen_meta_run = b.addRunArtifact(gen_meta);
+    gen_meta_run.addFileArg(raylib_dep.path("src/raylib.h"));
+    gen_meta_run.addDirectoryArg(aro_dep.path("include"));
+    const raylib_meta_mod = b.createModule(.{
+        .root_source_file = gen_meta_run.addOutputFileArg("raylib_meta.zig"),
     });
 
     const c_imports: []const std.Build.Module.Import = &.{
         .{ .name = "wren_c", .module = wren_c_mod },
         .{ .name = "raylib_c", .module = raylib_c_mod },
-        .{ .name = "raylib_header", .module = raylib_header_mod },
+        .{ .name = "raylib_meta", .module = raylib_meta_mod },
     };
 
     const exe = b.addExecutable(.{

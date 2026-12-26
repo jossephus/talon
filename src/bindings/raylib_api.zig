@@ -1,7 +1,7 @@
 //! The `raylib` Wren module.
 //!
 //! This file is the single source of truth for the raylib bindings. Every
-//! `RLAPI` function in raylib.h is bound automatically as a static method on
+//! function declared in raylib.h is bound automatically as a static method on
 //! `Raylib` (`InitWindow` -> `Raylib.initWindow(width, height, title)`), and
 //! every raylib enum becomes a Wren class of constants. Argument and return
 //! types come from translate-c, so:
@@ -17,8 +17,9 @@ const common = @import("../common.zig");
 const wren = common.wren;
 const r = common.r;
 const marshal = @import("marshal.zig");
-const cheader = @import("cheader.zig");
-const header = @import("raylib_header").source;
+/// Function and enum names, parameter names and doc comments, extracted from
+/// raylib.h with arocc at build time (src/bindings/gen_meta.zig).
+const meta = @import("raylib_meta");
 
 const S = marshal.Spec;
 
@@ -354,8 +355,17 @@ fn setShaderValue(vm: ?*wren.WrenVM) callconv(.c) void {
 // Generation
 // -------------------------------------------------------------------------
 
-const api = cheader.functions(header, "RLAPI ");
-const header_enums = cheader.enums(header);
+const api: []const meta.Function = &meta.functions;
+const header_enums: []const meta.Enum = &meta.enums;
+
+fn findFunction(comptime name: []const u8) bool {
+    for (api) |f| if (std.mem.eql(u8, f.name, name)) return true;
+    return false;
+}
+
+fn docLine(comptime doc: []const u8) []const u8 {
+    return if (doc.len == 0) "" else "  // " ++ doc ++ "\n";
+}
 
 fn specFor(comptime name: []const u8) ?usize {
     for (specs, 0..) |s, i| if (std.mem.eql(u8, s[0], name)) return i;
@@ -379,13 +389,14 @@ fn bindFn(
     comptime f: anytype,
     comptime spec: S,
     comptime names: []const []const u8,
+    comptime doc: []const u8,
 ) Decl {
     const F = @TypeOf(f);
     const sig = B.signature(name, B.arity(F, kind, spec));
     const prefix = if (kind == .static) "  foreign static " else "  foreign ";
     return .{
         .class = class,
-        .line = prefix ++ name ++ "(" ++ B.paramList(names, F, kind, spec) ++ ")\n",
+        .line = docLine(doc) ++ prefix ++ name ++ "(" ++ B.paramList(names, F, kind, spec) ++ ")\n",
         .method = .{ .key = methodKey(class, kind, sig), .func = B.wrap(f, kind, class ++ "." ++ sig, spec) },
     };
 }
@@ -426,17 +437,17 @@ const decls: []const Decl = blk: {
                     problems = problems ++ "\n  " ++ func.name ++ ": " ++ why;
                 if (looksLikeArray(@TypeOf(f), value, func.params)) |why|
                     problems = problems ++ "\n  " ++ func.name ++ ": " ++ why;
-                out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, f, value, func.params)};
+                out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, f, value, func.params, func.doc)};
             } else if (V == Raw) {
                 const sig = B.signature(wren_name, std.mem.count(u8, value.params, ",") + 1);
                 out = out ++ &[_]Decl{.{
                     .class = "Raylib",
-                    .line = "  foreign static " ++ wren_name ++ "(" ++ value.params ++ ")\n",
+                    .line = docLine(func.doc) ++ "  foreign static " ++ wren_name ++ "(" ++ value.params ++ ")\n",
                     .method = .{ .key = methodKey("Raylib", .static, sig), .func = value.func },
                 }};
             } else {
                 // A Zig replacement for the C function.
-                out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, value, .{}, func.params)};
+                out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, value, .{}, func.params, func.doc)};
             }
             continue;
         }
@@ -454,12 +465,12 @@ const decls: []const Decl = blk: {
             problems = problems ++ "\n  " ++ func.name ++ ": " ++ why;
             continue;
         }
-        out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, f, .{}, func.params)};
+        out = out ++ &[_]Decl{bindFn("Raylib", .static, wren_name, f, .{}, func.params, func.doc)};
     }
 
     // Specs for functions raylib no longer has would silently do nothing.
     for (specs) |s| {
-        if (cheader.find(api, s[0]) == null)
+        if (!findFunction(s[0]))
             problems = problems ++ "\n  " ++ s[0] ++ ": listed in `specs` but not in raylib.h";
     }
 
@@ -467,7 +478,7 @@ const decls: []const Decl = blk: {
         @compileError("raylib functions need an entry in raylib_api.zig `specs`:" ++ problems);
 
     for (extras) |e| {
-        out = out ++ &[_]Decl{bindFn(e[0], e[1], e[2], e[3], .{}, &.{})};
+        out = out ++ &[_]Decl{bindFn(e[0], e[1], e[2], e[3], .{}, &.{}, "")};
     }
 
     // Field accessors.
@@ -562,7 +573,6 @@ pub const source: [:0]const u8 = blk: {
     for (class_aliases) |a| parts = parts ++ &[_][]const u8{"var " ++ a[0] ++ " = " ++ a[1] ++ "\n"};
 
     for (header_enums) |e| {
-        if (e.members.len == 0) continue;
         parts = parts ++ &[_][]const u8{enumClass(e.name, e.members)};
         for (enum_aliases) |a| {
             if (std.mem.eql(u8, a[1], e.name)) parts = parts ++ &[_][]const u8{enumClass(a[0], e.members)};
@@ -572,11 +582,12 @@ pub const source: [:0]const u8 = blk: {
     break :blk marshal.z(marshal.join(parts));
 };
 
-fn enumClass(comptime name: []const u8, comptime members: []const []const u8) []const u8 {
+fn enumClass(comptime name: []const u8, comptime members: []const meta.Member) []const u8 {
     var s: []const u8 = "\nclass " ++ name ++ " {\n";
     for (members) |m| {
-        if (!@hasDecl(r, m)) @compileError("enum constant " ++ m ++ " not found by translate-c");
-        s = s ++ std.fmt.comptimePrint("  static {s} {{ {d} }}\n", .{ m, @field(r, m) });
+        if (!@hasDecl(r, m.name)) @compileError("enum constant " ++ m.name ++ " not found by translate-c");
+        const doc = if (m.doc.len == 0) "" else " // " ++ m.doc;
+        s = s ++ std.fmt.comptimePrint("  static {s} {{ {d} }}{s}\n", .{ m.name, @field(r, m.name), doc });
     }
     return s ++ "}\n";
 }
