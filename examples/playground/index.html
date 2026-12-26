@@ -270,6 +270,10 @@
         overflow-y: auto;
       }
 
+      #canvas:focus {
+        outline: none;
+      }
+
       #script-input::placeholder {
         color: #6b7280;
       }
@@ -550,7 +554,7 @@
         <!-- Canvas Area -->
         <div class="canvas-area">
           <div class="canvas-container">
-            <canvas id="canvas" width="800" height="450"></canvas>
+            <canvas id="canvas" width="800" height="450" tabindex="-1"></canvas>
           </div>
         </div>
 
@@ -809,6 +813,9 @@
 
         isRunning = true;
         setRunButtonRunning();
+        // Give the game the keyboard. Otherwise the Run button keeps focus and
+        // Enter or Space (e.g. "press ENTER to play again") clicks Stop.
+        document.getElementById("canvas").focus();
 
         try {
           if (window.Module && window.Module.cwrap) {
