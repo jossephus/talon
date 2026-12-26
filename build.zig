@@ -114,23 +114,11 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // translate-c drops parameter names, enum groupings and doc comments, so
-    // raylib.h is also parsed at build time via Zig's bundled Clang AST dump
-    // into `raylib_meta` (see src/bindings/gen_meta.zig).
-    const clang_ast = b.addSystemCommand(&.{
-        b.graph.zig_exe,
-        "clang",
-        "-x",
-        "c",
-        "-Xclang",
-        "-ast-dump=json",
-        "-fsyntax-only",
-        "-isystem",
-    });
-    clang_ast.addDirectoryArg(std.Build.LazyPath.zig_lib.path(b, "include"));
-    clang_ast.addFileArg(raylib_dep.path("src/raylib.h"));
-    const raylib_ast_json = clang_ast.captureStdOut(.{});
-
+    // translate-c drops parameter names, enum groupings and doc comments.
+    // raylib publishes those in tools/rlparser/output/raylib_api.json, but its
+    // package excludes tools/, so the file is vendored from the raylib commit
+    // in build.zig.zon. gen_meta checks it against raylib.h and turns it into
+    // `raylib_meta`.
     const gen_meta = b.addExecutable(.{
         .name = "gen-meta",
         .root_module = b.createModule(.{
@@ -140,7 +128,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const gen_meta_run = b.addRunArtifact(gen_meta);
-    gen_meta_run.addFileArg(raylib_ast_json);
+    gen_meta_run.addFileArg(b.path("src/bindings/raylib_api.json"));
     gen_meta_run.addFileArg(raylib_dep.path("src/raylib.h"));
     const raylib_meta_mod = b.createModule(.{
         .root_source_file = gen_meta_run.addOutputFileArg("raylib_meta.zig"),

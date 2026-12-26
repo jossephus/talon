@@ -4,7 +4,7 @@
 //! type-checking them, calling a Zig or C function, and writing the return
 //! value back to slot 0.
 //!
-//! `Module` binds a C header from Clang AST metadata (`gen_meta.zig`) and
+//! `Module` binds a C API from name metadata (`gen_meta.zig`) and
 //! translate-c types, plus a Zig `overrides` struct for functions whose C
 //! signature needs slice/ownership semantics. Wren source is emitted at
 //! runtime via `writeSource` / `allocSource` (no comptime string building).
@@ -515,7 +515,7 @@ pub fn Binder(
 // Whole modules
 // -------------------------------------------------------------------------
 
-/// Generates a Wren module from a C header:
+/// Generates a Wren module from a C API:
 ///
 ///   * every function in `meta.functions` becomes a static method on
 ///     `config.class` (`InitWindow` -> `Raylib.initWindow(width, height, title)`),

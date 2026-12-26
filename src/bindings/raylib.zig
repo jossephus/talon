@@ -12,7 +12,7 @@ const wren = common.wren;
 const r = common.r;
 const marshal = @import("marshal.zig");
 /// Function and enum names, parameter names and doc comments, extracted from
-/// raylib.h via `zig clang -ast-dump=json` at build time (src/bindings/gen_meta.zig).
+/// raylib's raylib_api.json at build time (src/bindings/gen_meta.zig).
 const meta = @import("raylib_meta");
 
 const Raw = marshal.Raw;
