@@ -77,12 +77,24 @@ pub fn runSource(path: []const u8, source: [:0]const u8, embedded: ?*const Sourc
 
     const vm = wren.wrenNewVM(&config);
     defer wren.wrenFreeVM(vm);
+    internForeignSymbols(vm);
 
     return switch (wren.wrenInterpret(vm, name.ptr, source.ptr)) {
         wren.WREN_RESULT_SUCCESS => .success,
         wren.WREN_RESULT_COMPILE_ERROR => .compile_error,
         else => .runtime_error,
     };
+}
+
+/// Wren looks up the `<allocate>` and `<finalize>` method symbols by a linear
+/// scan of every method name in the VM, on each foreign object it creates and
+/// frees (wren_vm.c: "TODO: Don't look up every time."). The symbols are added
+/// when the first foreign class is declared, which is normally after the
+/// raylib module has registered thousands of names, so every `Color.new` or
+/// `Vector2.new` paid for thousands of string compares. Declaring a foreign
+/// class right away puts both symbols just after the core library's names.
+fn internForeignSymbols(vm: ?*wren.WrenVM) void {
+    _ = wren.wrenInterpret(vm, "talon_internal", "foreign class TalonForeignSymbols {}");
 }
 
 /// `"main.wren"` -> `"./main"`, `"/abs/game.wren"` -> `"/abs/game"`.
