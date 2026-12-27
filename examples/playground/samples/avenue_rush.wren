@@ -2,9 +2,9 @@
 // Selam races down a painted Addis Ababa avenue, in the style of Ethiopian
 // traditional painting: ink outlines, flat colours, a warm parchment haze.
 //
-// Selam, the coins, the obstacles and the power-ups are .glb models built in
-// Blender (examples/playground/art) and bundled with the playground under
-// assets/. The street itself (buildings, trees, lamps, road) is generated here.
+// Selam, the coins, the obstacles and the power-ups are .glb models made in
+// Blender and bundled with the playground under assets/. The street itself
+// (buildings, trees, lamps, road) is generated here.
 //
 // LEFT / RIGHT  change lane      UP  jump      DOWN  slide
 // ENTER / SPACE start / restart  F   show FPS
@@ -1509,7 +1509,7 @@ if (Assets.ok) {
     Raylib.beginDrawing()
     Raylib.clearBackground(C2.parch)
     Raylib.drawText("Avenue Rush needs its models in assets/", 40, 190, 20, C2.red)
-    Raylib.drawText("(assets/selam.glb and friends, made in examples/playground/art)", 40, 220, 10, C2.ink)
+    Raylib.drawText("(assets/selam.glb and friends; natively, run from examples/playground)", 40, 220, 10, C2.ink)
     Raylib.endDrawing()
   }
 }
