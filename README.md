@@ -144,3 +144,12 @@ Check examples/extend to see how this works. TODO:// add details
 #### Playground
 
 Checkout [Playground](jossephus.github.io/talon/)
+
+Games can be shared with a link that opens straight into the game, without the
+editor. Use **Share** in the playground, or link a sample directly:
+
+- `https://jossephus.github.io/talon/?play=avenue_rush`: play a sample
+  (`avenue_rush`, `basic`, `breakout`, `neon_dodger`, `asteroid`, `camera`)
+- `https://jossephus.github.io/talon/?sample=breakout`: open a sample in the editor
+- Edited code is carried in the link itself (`?play#code=...` or `#code=...`),
+  compressed, so it works without any server.
