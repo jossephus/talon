@@ -25,6 +25,9 @@ pub fn build(b: *std.Build) void {
         .out_name = "shell.html",
         .exported_functions = &.{ "_main", "_run", "_stop_game" },
         .exported_runtime_methods = &.{ "cwrap", "ccall" },
+        // Models and other files the samples load, e.g.
+        // `Raylib.loadModel("assets/selam.glb")`. Packed into shell.data.
+        .preload = &.{"assets"},
     });
 
     const install = b.getInstallStep();
