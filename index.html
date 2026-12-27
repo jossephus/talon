@@ -414,6 +414,214 @@
       #canvas {
         transition: all 0.2s ease;
       }
+
+      /* Share button and popover */
+      .share-dropdown {
+        position: relative;
+      }
+
+      .share-button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        background: #374151;
+        color: #e5e7eb;
+        border: none;
+        border-radius: 6px;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+
+      .share-button:hover,
+      .share-button.active {
+        background: #4b5563;
+      }
+
+      .share-menu {
+        position: absolute;
+        top: 100%;
+        right: 0;
+        margin-top: 8px;
+        width: 360px;
+        padding: 14px;
+        background: #374151;
+        border: 1px solid #4b5563;
+        border-radius: 8px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        color: #e5e7eb;
+        z-index: 1000;
+        display: none;
+      }
+
+      .share-menu.open {
+        display: block;
+      }
+
+      .share-row + .share-row {
+        margin-top: 12px;
+      }
+
+      .share-label {
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 2px;
+      }
+
+      .share-hint {
+        font-size: 12px;
+        color: #9ca3af;
+        margin-bottom: 6px;
+      }
+
+      .share-field {
+        display: flex;
+        gap: 6px;
+      }
+
+      .share-field input {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        background: #1f2937;
+        color: #e5e7eb;
+        border: 1px solid #4b5563;
+        border-radius: 4px;
+        font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
+        font-size: 12px;
+      }
+
+      .share-field button,
+      .play-bar .play-action {
+        padding: 6px 12px;
+        background: #3b82f6;
+        color: white;
+        border: none;
+        border-radius: 4px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+
+      .share-field button:hover,
+      .play-bar .play-action:hover {
+        background: #2563eb;
+      }
+
+      /* Play mode: just the game, opened from a shared link */
+      .play-bar {
+        display: none;
+      }
+
+      body.play-mode .editor-column,
+      body.play-mode .canvas-header,
+      body.play-mode .canvas-footer {
+        display: none;
+      }
+
+      body.play-mode .canvas-column {
+        width: 100%;
+        height: 100vh;
+        background: #111;
+      }
+
+      body.play-mode .play-bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 52px;
+        padding: 0 16px;
+        background: #1a1a1a;
+        border-bottom: 1px solid #2a2a2a;
+        color: #e5e7eb;
+        font-size: 14px;
+      }
+
+      .play-bar .play-title {
+        font-weight: 600;
+        font-size: 16px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .play-bar .play-status {
+        color: #9ca3af;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      .play-bar .play-spacer {
+        flex: 1;
+      }
+
+      .play-bar .play-action.secondary {
+        background: #374151;
+      }
+
+      .play-bar .play-action.secondary:hover {
+        background: #4b5563;
+      }
+
+      body.play-mode .canvas-area {
+        background: #111;
+        padding: 16px;
+      }
+
+      body.play-mode .canvas-container {
+        background: none;
+        border: none;
+        box-shadow: none;
+        padding: 0;
+        border-radius: 0;
+      }
+
+      /* Scale the 800×450 game to fit the window, keeping its shape */
+      body.play-mode #canvas {
+        width: min(calc(100vw - 32px), calc((100vh - 52px - 32px) * 16 / 9));
+        max-width: none;
+        height: auto;
+        border: none;
+        border-radius: 4px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+      }
+
+      .canvas-area:fullscreen {
+        padding: 0;
+        background: #000;
+      }
+
+      .canvas-area:fullscreen #canvas {
+        width: min(100vw, calc(100vh * 16 / 9));
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%) translateY(20px);
+        padding: 10px 16px;
+        background: #111827;
+        color: #f9fafb;
+        border-radius: 6px;
+        font-size: 14px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        opacity: 0;
+        pointer-events: none;
+        transition: all 0.2s ease;
+        z-index: 2000;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
     </style>
   </head>
   <body>
@@ -475,6 +683,34 @@
               </div>
             </div>
 
+            <!-- Share -->
+            <div class="share-dropdown">
+              <button id="share-button" class="share-button" title="Share this game">
+                <svg class="file-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                </svg>
+                <span>Share</span>
+              </button>
+              <div id="share-menu" class="share-menu">
+                <div class="share-row">
+                  <div class="share-label">Play link</div>
+                  <div class="share-hint">Opens straight into the game, no editor.</div>
+                  <div class="share-field">
+                    <input id="share-play-url" readonly />
+                    <button data-copy="share-play-url">Copy</button>
+                  </div>
+                </div>
+                <div class="share-row">
+                  <div class="share-label">Editor link</div>
+                  <div class="share-hint">Opens the code in the playground.</div>
+                  <div class="share-field">
+                    <input id="share-edit-url" readonly />
+                    <button data-copy="share-edit-url">Copy</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <button id="run-button" class="run-button" disabled>
               <svg class="play-icon" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M8 5v14l11-7z" />
@@ -531,6 +767,16 @@
 
       <!-- Right Column - Canvas -->
       <div class="canvas-column">
+        <!-- Play mode bar (shared links: ?play=...) -->
+        <div class="play-bar">
+          <span id="play-title" class="play-title">Talon</span>
+          <span id="play-status" class="play-status"></span>
+          <span class="play-spacer"></span>
+          <button id="play-fullscreen" class="play-action secondary">Fullscreen</button>
+          <button id="play-share" class="play-action secondary">Share</button>
+          <a id="play-edit" class="play-action" href="./">Open in editor</a>
+        </div>
+
         <!-- Header -->
         <div class="canvas-header">
           <div class="canvas-title">
@@ -572,6 +818,8 @@
       </div>
     </div>
 
+    <div id="toast" class="toast"></div>
+
     <script type="text/javascript">
       // Initialize variables
       let isRunning = false;
@@ -590,52 +838,79 @@
       // Sample files configuration
       const samples = [
         {
+          id: "avenue_rush",
+          name: "Avenue Rush",
+          file: "samples/avenue_rush.wren",
+          description: "3D lane runner through a painted Addis street",
+        },
+        {
+          id: "basic",
           name: "Basic",
           file: "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/basic.wren",
           description: "Basic Window",
         },
         {
+          id: "breakout",
           name: "Breakout",
           file: "samples/breakout.wren",
           description: "Breakout with falling powerups",
         },
         {
+          id: "neon_dodger",
           name: "Neon Dodger",
           file: "samples/neon_dodger.wren",
           description: "Dash through neon hazard waves",
         },
         {
+          id: "asteroid",
           name: "Asteroid",
           file: "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/asteroid.wren",
           description: "Asteroid From Raylib Examples",
         },
         {
+          id: "camera",
           name: "Camera",
           file: "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/camera.wren",
           description: "Camera manipulation from Raylib Examples",
         },
       ];
 
-      // Load sample content
-      async function loadSample(filename) {
+      // The editor's text as it was when a sample was loaded, to tell whether
+      // it has been edited since (shared links then carry the code itself).
+      let currentSampleCode = null;
+
+      function sampleById(id) {
+        return samples.find((sample) => sample.id === id) || null;
+      }
+
+      function sampleByFile(file) {
+        return samples.find((sample) => sample.file === file) || null;
+      }
+
+      // Fetch a sample's code (Markdown files: the first code block)
+      async function fetchSample(filename) {
+        const response = await fetch(`${filename}`);
+        if (!response.ok) throw new Error(`${filename}: HTTP ${response.status}`);
+        const content = await response.text();
+        const codeMatch = content.match(/```[\w]*\n([\s\S]*?)\n```/);
+        return codeMatch ? codeMatch[1].trim() : content;
+      }
+
+      // Load sample content. `fromMenu`: picked by the user, so the address
+      // bar follows (?sample=<id>) and can be copied as a link.
+      async function loadSample(filename, fromMenu = false) {
         try {
-          const response = await fetch(`${filename}`);
-          if (response.ok) {
-            const content = await response.text();
-            // Extract code from markdown (simple extraction)
-            const codeMatch = content.match(/```[\w]*\n([\s\S]*?)\n```/);
-            if (codeMatch) {
-              scriptInput.value = codeMatch[1].trim();
-            } else {
-              scriptInput.value = content;
-            }
-            updateLineNumbers();
-            currentSample = filename;
-            updateSampleSelection();
-            toggleSamplesMenu(false);
-            samplesTitle.innerHTML = filename.split("/").pop();
-          } else {
-            console.error("Failed to load sample:", filename);
+          const code = await fetchSample(filename);
+          scriptInput.value = code;
+          currentSampleCode = code;
+          updateLineNumbers();
+          currentSample = filename;
+          updateSampleSelection();
+          toggleSamplesMenu(false);
+          samplesTitle.textContent = filename.split("/").pop();
+          const sample = sampleByFile(filename);
+          if (fromMenu && sample) {
+            history.replaceState(null, "", `?sample=${sample.id}`);
           }
         } catch (error) {
           console.error("Error loading sample:", error);
@@ -672,7 +947,7 @@
             </div>
           `;
           item.addEventListener("click", () => {
-            loadSample(sample.file);
+            loadSample(sample.file, true);
           });
           samplesMenu.appendChild(item);
         });
@@ -840,6 +1115,7 @@
           if (!isStopping) {
             isRunning = false;
             setRunButtonIdle();
+            if (isPlayMode) setStatus("The game closed. Click it to play again.");
           }
         }
       }
@@ -880,9 +1156,16 @@
 
       // Replaced with the commit by deploy.yml, so a new deploy never pairs
       // a cached shell.js with a new shell.wasm (or the other way round).
-      const BUILD_ID = "b68a4ef41cd7cf8912eee4043b6c2dd65fc61f87";
+      const BUILD_ID = "68d08e8cd12111d501f441b76b2ad24a6083ee16";
 
       const runtimeStatus = document.getElementById("runtime-status");
+      const playStatus = document.getElementById("play-status");
+
+      // Runtime status, shown in the editor footer and in the play bar
+      function setStatus(text) {
+        runtimeStatus.textContent = text;
+        playStatus.textContent = text;
+      }
 
       async function loadWasmWithProgress(url, imports) {
         const response = await fetch(url);
@@ -895,9 +1178,9 @@
           if (done) break;
           chunks.push(value);
           received += value.length;
-          runtimeStatus.textContent = `Loading Talon runtime… ${(received / 1e6).toFixed(1)} MB`;
+          setStatus(`Loading Talon runtime… ${(received / 1e6).toFixed(1)} MB`);
         }
-        runtimeStatus.textContent = "Starting Talon runtime…";
+        setStatus("Starting Talon runtime…");
         const bytes = new Uint8Array(received);
         let offset = 0;
         for (const chunk of chunks) {
@@ -923,14 +1206,14 @@
             loadWasmWithProgress(this.locateFile("shell.wasm"), imports)
               .then(({ instance, module }) => receiveInstance(instance, module))
               .catch((error) => {
-                runtimeStatus.textContent = "Failed to load the Talon runtime. Reload to try again.";
+                setStatus("Failed to load the Talon runtime. Reload to try again.");
                 console.error("[Talon Error]: loading shell.wasm failed:", error);
               });
             return {};
           },
           onRuntimeInitialized: function () {
             console.log("Talon runtime is ready.");
-            runtimeStatus.textContent = "Ready for Talon scripts";
+            setStatus("Ready for Talon scripts");
             if (!isRunning) setRunButtonIdle();
             resolve();
           },
@@ -938,12 +1221,206 @@
         window.Module = Module;
       });
 
-      // Initialize
-      populateSamples();
-      loadSample(
-        "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/asteroid.wren",
-      );
-      updateLineNumbers();
+      // ---- Shareable links
+      //   ?play=<sample id>    play a sample full-window, without the editor
+      //   ?play#code=<data>    play the code carried in the link
+      //   ?sample=<sample id>  open a sample in the editor
+      //   #code=<data>         open the carried code in the editor
+      // <data> is the code deflate-compressed and base64url-encoded ("z"
+      // prefix), or plain UTF-8 base64url ("u") where the browser has no
+      // CompressionStream. It lives in the hash, so it never reaches a server.
+
+      const isPlayMode = new URLSearchParams(location.search).has("play");
+
+      function toBase64Url(bytes) {
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+
+      function fromBase64Url(text) {
+        const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      }
+
+      async function encodeCode(code) {
+        const bytes = new TextEncoder().encode(code);
+        if (typeof CompressionStream === "undefined") return "u" + toBase64Url(bytes);
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+        return "z" + toBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()));
+      }
+
+      async function decodeCode(data) {
+        const bytes = fromBase64Url(data.slice(1));
+        if (data[0] === "u") return new TextDecoder().decode(bytes);
+        if (data[0] !== "z") throw new Error("unknown code format");
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+      }
+
+      function pageUrl(query, hash = "") {
+        return location.origin + location.pathname + query + hash;
+      }
+
+      // A game's name from `Raylib.initWindow(w, h, "Name")`
+      function gameTitle(code) {
+        const match = code.match(/initWindow\([^,]*,[^,]*,\s*"([^"]+)"/);
+        return match ? match[1].replace(/^raylib \[[^\]]*\]\s*/, "") : "Talon game";
+      }
+
+      // Links for what is in the editor: an unedited sample gets a short
+      // ?play=<id> link, anything else carries its code.
+      async function shareLinks() {
+        const code = scriptInput.value;
+        const sample = sampleByFile(currentSample);
+        if (sample && code === currentSampleCode) {
+          return { play: pageUrl(`?play=${sample.id}`), edit: pageUrl(`?sample=${sample.id}`) };
+        }
+        const data = await encodeCode(code);
+        return { play: pageUrl("?play", `#code=${data}`), edit: pageUrl("", `#code=${data}`) };
+      }
+
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+      function toast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+      }
+
+      async function copyText(text) {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (_) {
+          // Older browsers / insecure origins
+          const area = document.createElement("textarea");
+          area.value = text;
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
+        toast("Link copied");
+      }
+
+      const shareButton = document.getElementById("share-button");
+      const shareMenu = document.getElementById("share-menu");
+
+      async function toggleShareMenu(show = null) {
+        const open = show !== null ? show : !shareMenu.classList.contains("open");
+        shareMenu.classList.toggle("open", open);
+        shareButton.classList.toggle("active", open);
+        if (!open) return;
+        const links = await shareLinks();
+        document.getElementById("share-play-url").value = links.play;
+        document.getElementById("share-edit-url").value = links.edit;
+      }
+
+      shareButton.addEventListener("click", () => toggleShareMenu());
+      shareMenu.querySelectorAll("[data-copy]").forEach((button) => {
+        button.addEventListener("click", () => {
+          copyText(document.getElementById(button.dataset.copy).value);
+        });
+      });
+      document.addEventListener("click", (event) => {
+        if (!shareButton.contains(event.target) && !shareMenu.contains(event.target)) {
+          toggleShareMenu(false);
+        }
+      });
+
+      // ---- Play mode: just the game, scaled to the window
+      const canvasArea = document.querySelector(".canvas-area");
+
+      async function startPlayMode(code, title, editUrl) {
+        document.body.classList.add("play-mode");
+        // raylib renames the page to the window title; keep the game's name
+        const pageTitle = `${title} · Talon`;
+        document.title = pageTitle;
+        new MutationObserver(() => {
+          if (document.title !== pageTitle) document.title = pageTitle;
+        }).observe(document.querySelector("title"), { childList: true, characterData: true, subtree: true });
+        document.getElementById("play-title").textContent = title;
+        document.getElementById("play-edit").href = editUrl;
+        scriptInput.value = code;
+        await window.talonRuntimeReady;
+        setStatus("");
+        runScript();
+      }
+
+      document.getElementById("play-fullscreen").addEventListener("click", async () => {
+        try {
+          await canvasArea.requestFullscreen();
+        } catch (error) {
+          console.error("Fullscreen is not available:", error);
+        }
+        document.getElementById("canvas").focus();
+      });
+
+      document.getElementById("play-share").addEventListener("click", () => copyText(location.href));
+
+      // Clicking the game gives it the keyboard; if it has closed (e.g. Esc),
+      // clicking starts it again.
+      canvasArea.addEventListener("click", () => {
+        if (!isPlayMode) return;
+        if (!isRunning && !isStopping) {
+          setStatus("");
+          runScript();
+        } else {
+          document.getElementById("canvas").focus();
+        }
+      });
+
+      // ---- Initialize from the URL
+      async function init() {
+        populateSamples();
+        updateLineNumbers();
+        const params = new URLSearchParams(location.search);
+        const hash = location.hash.match(/^#code=(.+)$/);
+        let sharedCode = null;
+        if (hash) {
+          try {
+            sharedCode = await decodeCode(hash[1]);
+          } catch (error) {
+            console.error("Could not read the code in this link:", error);
+            toast("The code in this link could not be read");
+          }
+        }
+
+        if (isPlayMode) {
+          if (sharedCode !== null) {
+            return startPlayMode(sharedCode, gameTitle(sharedCode), pageUrl("", location.hash));
+          }
+          const sample = sampleById(params.get("play")) || samples[0];
+          try {
+            const code = await fetchSample(sample.file);
+            currentSample = sample.file;
+            currentSampleCode = code;
+            return startPlayMode(code, sample.name, pageUrl(`?sample=${sample.id}`));
+          } catch (error) {
+            console.error("Error loading sample:", error);
+            setStatus("Could not load this game.");
+            return;
+          }
+        }
+
+        if (sharedCode !== null) {
+          scriptInput.value = sharedCode;
+          currentSample = null;
+          currentSampleCode = null;
+          samplesTitle.textContent = "Shared code";
+          updateLineNumbers();
+          return;
+        }
+        const sample = sampleById(params.get("sample"));
+        loadSample(sample ? sample.file : "samples/avenue_rush.wren");
+      }
+
+      init();
     </script>
 
     <script>
