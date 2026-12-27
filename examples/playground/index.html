@@ -590,6 +590,11 @@
       // Sample files configuration
       const samples = [
         {
+          name: "Avenue Rush",
+          file: "samples/avenue_rush.wren",
+          description: "3D lane runner through a painted Addis street",
+        },
+        {
           name: "Basic",
           file: "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/basic.wren",
           description: "Basic Window",
@@ -940,9 +945,7 @@
 
       // Initialize
       populateSamples();
-      loadSample(
-        "https://raw.githubusercontent.com/jossephus/talon/refs/heads/gh-pages/samples/asteroid.wren",
-      );
+      loadSample("samples/avenue_rush.wren");
       updateLineNumbers();
     </script>
 

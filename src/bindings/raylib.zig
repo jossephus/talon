@@ -362,6 +362,7 @@ const extras = .{
     .{ "Camera2D", .method, "endMode2D", endMode2D },
     .{ "FilePathList", .method, "path", filePath },
     .{ "Raylib", .static, "setModelMaterialTexture", setModelMaterialTexture },
+    .{ "Raylib", .static, "setModelShader", setModelShader },
     .{ "Raylib", .static, "unloadModelAnimation", unloadModelAnimation },
     // Renamed or removed in raylib 6.
     .{ "Raylib", .static, "endTextureMode", endTextureModeCompat },
@@ -437,6 +438,12 @@ fn setModelMaterialTexture(model: r.Model, materialIndex: c_int, mapType: c_int,
     if (materialIndex < 0 or materialIndex >= model.materialCount) return false;
     r.SetMaterialTexture(&model.materials[@intCast(materialIndex)], mapType, texture);
     return true;
+}
+
+/// Draws every material of a model with `shader` (e.g. one loaded with
+/// loadShaderFromMemory). Wren has no way to reach `model.materials`.
+fn setModelShader(model: r.Model, shader: r.Shader) void {
+    for (0..@intCast(@max(model.materialCount, 0))) |i| model.materials[i].shader = shader;
 }
 
 /// Frees one animation returned by loadModelAnimations.

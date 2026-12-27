@@ -23,7 +23,7 @@ jobs:
         working-directory: examples/playground
         run: zig build -Doptimize=ReleaseSmall
 
-      - name: Version shell.js and shell.wasm URLs
+      - name: Version shell.js, shell.wasm and shell.data URLs
         run: sed -i 's/const BUILD_ID = "dev";/const BUILD_ID = "${{ github.sha }}";/' examples/playground/zig-out/www/index.html && grep -q '${{ github.sha }}' examples/playground/zig-out/www/index.html
 
       - name: Deploy to GitHub Pages
